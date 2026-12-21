@@ -1,0 +1,80 @@
+/* The report tab (report.py): VS Code's Markdown preview look. The rules are VS Code's preview stylesheet
+   (extensions/markdown-language-features/media/markdown.css) and the browser defaults it builds on, scoped to
+   .vscode-preview so the site's own heading and table styles don't reach in; the colours are VS Code's
+   default themes, Light Modern and Dark Modern, following the system's light/dark setting as the site does. */
+/* Testing a black background: always VS Code's dark preview colours (Dark Modern), on pure black, whatever
+   the system's light/dark setting. The light theme's values, to switch back:
+   --md-bg #ffffff; --md-fg #3b3b3b; --md-link #005fb8; --md-rule rgba(0,0,0,0.18); --md-th-rule rgba(0,0,0,0.69);
+   --md-code-fg #3b3b3b; --md-code-bg rgba(0,0,0,0.12); --md-block-bg #f8f8f8; --md-quote-bg #f8f8f8;
+   --md-quote-border #e5e5e5; --md-widget-border #e5e5e5 (with Dark Modern's under prefers-color-scheme: dark,
+   --md-bg #1f1f1f). */
+.vscode-preview {
+  --md-bg: #000000;
+  --md-fg: #cccccc;
+  --md-link: #4daafc;
+  --md-rule: rgba(255, 255, 255, 0.18);    /* h1 underline, hr, table rows */
+  --md-th-rule: rgba(255, 255, 255, 0.69);
+  --md-code-fg: #d0d0d0;                   /* textPreformat */
+  --md-code-bg: #3c3c3c;
+  --md-block-bg: #1a1a1a;                  /* textCodeBlock */
+  --md-quote-bg: #1a1a1a;
+  --md-quote-border: #616161;
+  --md-widget-border: #313131;
+}
+
+.vscode-preview {
+  background: var(--md-bg);
+  color: var(--md-fg);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe WPC", "Segoe UI", system-ui, "Ubuntu", "Droid Sans", sans-serif;
+  font-size: 14px;
+  line-height: 22px;
+  word-wrap: break-word;
+  padding: 1em 26px;
+  border: 1px solid var(--md-widget-border);
+  border-radius: 6px;
+  overflow-x: auto;                        /* wide tables scroll, as the preview pane does */
+}
+
+/* Browser defaults for the block elements (VS Code's preview leaves them as the browser has them). */
+.vscode-preview h1, .vscode-preview h2, .vscode-preview h3,
+.vscode-preview h4, .vscode-preview h5, .vscode-preview h6 { color: inherit; letter-spacing: normal; }
+.vscode-preview h1 { font-size: 2em; margin: 0.67em 0; }
+.vscode-preview h2 { font-size: 1.5em; margin: 0.83em 0; }
+.vscode-preview h3 { font-size: 1.17em; margin: 1em 0; }
+.vscode-preview h4 { font-size: 1em; margin: 1.33em 0; font-weight: bold; }
+.vscode-preview h5 { font-size: 0.83em; margin: 1.67em 0; font-weight: bold; }
+.vscode-preview h6 { font-size: 0.67em; margin: 2.33em 0; font-weight: bold; }
+.vscode-preview p, .vscode-preview ul, .vscode-preview ol, .vscode-preview table, .vscode-preview pre { margin: 1em 0; }
+.vscode-preview ul, .vscode-preview ol { padding-left: 40px; }
+
+/* VS Code's markdown.css */
+.vscode-preview img { max-width: 100%; max-height: 100%; }
+.vscode-preview a { color: var(--md-link); text-decoration: none; }
+.vscode-preview a:hover { text-decoration: underline; }
+.vscode-preview hr { border: 0; height: 1px; border-bottom: 1px solid var(--md-rule); margin: 0.5em 0; }
+.vscode-preview h1 { padding-bottom: 0.3em; line-height: 1.2; border-bottom: 1px solid var(--md-rule); }
+.vscode-preview h1, .vscode-preview h2, .vscode-preview h3 { font-weight: normal; }
+.vscode-preview table { border-collapse: collapse; width: auto; }
+.vscode-preview th { text-align: left; border-bottom: 1px solid var(--md-th-rule); font-weight: bold; }
+.vscode-preview th, .vscode-preview td { padding: 5px 10px; white-space: normal; }
+.vscode-preview table > tbody > tr + tr > td { border-top: 1px solid var(--md-rule); }
+.vscode-preview blockquote {
+  margin: 0 7px 0 5px; padding: 0 16px 0 10px;
+  border-left: 5px solid var(--md-quote-border); background: var(--md-quote-bg);
+}
+.vscode-preview code {
+  font-family: "SF Mono", Monaco, Menlo, Consolas, "Ubuntu Mono", "Liberation Mono", "DejaVu Sans Mono", "Courier New", monospace;
+  font-size: 1em; line-height: 1.357em;
+}
+.vscode-preview :not(pre) > code {
+  color: var(--md-code-fg); background-color: var(--md-code-bg); padding: 1px 3px; border-radius: 4px;
+}
+.vscode-preview pre {
+  padding: 16px; border-radius: 3px; overflow: auto;
+  background-color: var(--md-block-bg); border: 1px solid var(--md-widget-border);
+}
+.vscode-preview pre code { display: inline-block; color: var(--md-fg); tab-size: 4; background: none; }
+
+/* KaTeX, as VS Code's math extension sets it: display math centred on its own line. */
+.vscode-preview .katex-block { text-align: center; }
+.vscode-preview .katex-display { margin: 1em 0; overflow-x: auto; overflow-y: hidden; }

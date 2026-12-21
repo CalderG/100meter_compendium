@@ -1,0 +1,2239 @@
+{% extends "base.html" %}
+{# Missing values (an RMSE for a ranking model, an empty field size) show as a dash. #}
+{% macro pct(v, digits=1) %}{{ ("%." ~ digits ~ "f%%")|format(v * 100) if v is number else "—" }}{% endmacro %}
+{% macro secs(v, digits=3) %}{{ ("%." ~ digits ~ "f")|format(v) if v is number else "—" }}{% endmacro %}
+{% block title %}Placement Prediction Model · The 100m Compendium{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='model_results.css') }}">
+{% endblock %}
+{% block body_class %}model-results-page{% endblock %}
+{% block crumbs %}<span>/</span> <a href="{{ url_for('views.model_results') }}">Placement Prediction Model</a>{% endblock %}
+{% block content %}
+{% set m = models[model] %}
+{% set module = "app." ~ m.script[:-3] ~ (" " ~ m.args if m.args else "") %}
+{# The Bradley-Terry, Plackett-Luce and ridge v2 and v3 tabs are laid out as their v1s. #}
+{# So are the cumulative tabs, after their version (ridge v3, Plackett-Luce and Bradley-Terry v1, LightGBM v3). #}
+{% set kind = model.split("_")[0] if model.split("_")[0] in ("bradley", "plackett", "ridge") else model %}
+{% set cumulative = model.endswith("_cumulative") %}
+{# The cumulative performance and placement averages (model_results.py's CUMULATIVE_FEATURES, features.py). #}
+{% macro cumulative_list() %}
+<ul class="muted">
+  <li><code>PerformanceCumulativeAverage</code> and <code>PerformanceCumulativeAverage_Time-Corrected</code>: the mean time
+    (or time-corrected time) of every earlier race of the athlete's season, where <code>PerformanceMovingAverage</code>
+    takes the last 3.</li>
+  <li><code>PlacementCumulativeAverage</code>: the mean place of every earlier race of the season, where
+    <code>PlacementAverage</code> takes the last 3 across seasons.</li>
+  <li><code>PerformanceCumulativeAverage_Finals</code> and <code>PlacementCumulativeAverage_Finals</code>: the mean time and
+    mean place of every earlier final of the season (a final is any round starting "Final"). Every row gets them, a heat
+    included, and they're empty until there is one.</li>
+</ul>
+<p class="muted">Each restarts at the start of the next season (calendar year) and is empty in the season's first race
+  (first final). They use earlier races only, so they're the same in both feature sets.</p>
+{% endmacro %}
+{# The v3 models' added inputs (model_results.py's V3_FEATURES), the Bayesian model's from earlier races. #}
+{% macro v3_inputs_list() %}
+<ul class="muted">
+  <li><code>SlowRaces</code>: the athlete's earlier races more than 0.30 s slower (time-corrected) than their best before
+    each, as log(1 + count). In the Bayesian model it sets how heavy the tails are.</li>
+  <li><code>Consistency</code>: the standard deviation of their last 10 time-corrected results (3 at least), as its log.
+    In the Bayesian model it sets the spread.</li>
+  <li><code>Home</code>: 1 when the race is in the athlete's country, 0 when it isn't, empty when either country is unknown.</li>
+  <li><code>CoastHistory</code>: how much further over their best they've run in earlier heats, quarterfinals and
+    semifinals than in earlier finals (seconds; empty until they've run both).</li>
+  <li><code>CoastHistory_Round</code>: that times how early the round is (heat 1, quarterfinal 2/3, semifinal 1/3,
+    final 0), the Bayesian model's coasting term.</li>
+</ul>
+<p class="muted"><code>RoundStage</code> is already among the race's conditions. All of these come from the athlete's
+  earlier races, so they're the same in both feature sets.</p>
+{% endmacro %}
+{# The peaking-ability inputs (model_results.py's PEAKING_COLUMNS). #}
+{% macro peaking_list() %}
+<p class="muted">Peaking ability: for each year, the athlete's furthest major final (Olympic Games or World Championships
+  above Olympic Trials or National Championships) against their races of that season before it, averaged over the years
+  with a final before the race, weighted e<sup>−0.5 × years ago</sup> so recent years count most. Below 0: better in the
+  final than the comparison. Each is raw (<code>result</code>, wind-legal bests) and <code>_Time-Corrected</code>
+  (<code>time-corrected</code>):</p>
+<ul class="muted">
+  <li><code>PeakingAbility</code>: the final's time less their season best going into it.</li>
+  <li><code>PeakingAbility_Top3</code>: less the mean of their 3 fastest times before it.</li>
+  <li><code>PeakingAbility_Form</code>: less the mean of their last 3 races before it.</li>
+  <li><code>PeakingAbility_Median</code>: less their season median before it.</li>
+  <li><code>PeakingAbility_Z</code>: the final against their season mean, in season SDs (3 earlier races at least).</li>
+  <li><code>PeakingAbility_Percentile</code>: the share of their earlier races that season faster than the final.</li>
+  <li><code>PeakingAbility_Progression</code>: less their previous round at the same championship (empty for a straight
+    final).</li>
+</ul>
+<p class="muted">They use earlier finals only, so they're the same in both feature sets, and they're empty for athletes
+  without an earlier championship final.</p>
+{% endmacro %}
+<div class="model-page">
+{# No page heading: the report (/models) opens straight on the report, and the model tabs (/models/tabs)
+   on the tab's description. #}
+{% if m.about %}
+<div class="page-head">
+  <div>
+    <p class="muted">{{ m.about }}</p>
+  </div>
+</div>
+{% endif %}
+
+<!-- Which model: each has its own script and its own saved results. -->
+{% for section, keys in sections %}
+{% if section %}<h2 class="model-tabs-section">{{ section }}</h2>{% endif %}
+<nav class="model-tabs" aria-label="{{ section or 'Model' }}">
+  {% for key in keys %}{% set info = models[key] %}
+  <a class="button{% if key == model %} primary{% endif %}" href="{{ url_for('views.model_tabs', model=key, set=feature_set) }}"
+     {% if key == model %}aria-current="page"{% endif %}>{{ info.label }}</a>
+  {% endfor %}
+</nav>
+{% endfor %}
+{% if m.section %}<p class="muted"><strong>{{ m.section }}</strong> · {{ m.label }}</p>{% endif %}
+
+{% if model in reports %}
+{# The write-up (report.py): the Markdown file rendered as VS Code's Markdown preview shows it. #}
+{% if report.missing %}
+<section class="model-card">
+  <h2>Report not found</h2>
+  <p><code>{{ report.missing }}</code> isn't in the project folder.</p>
+</section>
+{% else %}
+<link rel="stylesheet" href="{{ url_for('static', filename='katex/katex.min.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='report.css') }}">
+<article class="vscode-preview">
+{{ report.html }}
+</article>
+<script src="{{ url_for('static', filename='katex/katex.min.js') }}"></script>
+<script>
+  // Typeset the $...$ and $$...$$ math as VS Code's preview does (KaTeX).
+  document.querySelectorAll(".vscode-preview .math").forEach(function (el) {
+    try {
+      katex.render(el.textContent, el, {displayMode: el.dataset.display === "true", throwOnError: false});
+    } catch (e) { /* leave the TeX as text */ }
+  });
+</script>
+{% endif %}
+{% elif not results %}
+<section class="model-card">
+  <h2>No results yet</h2>
+  <p>This model hasn't been run. Run <code>docker compose run --rm models {{ module }}</code> to train it and save the
+    results here; the code is below.</p>
+</section>
+{% else %}
+{% set d = results.data %}
+{% set b = results.baselines %}
+<!-- Which feature set the results below are for; each is a separate fit of the models. The tuning has one. -->
+{% if model not in one_set %}
+<nav class="model-sets" aria-label="Feature set">
+  {% for key, (label, hint) in feature_sets.items() %}
+  <a class="button{% if key == feature_set %} primary{% endif %}" href="{{ url_for('views.model_tabs', model=model, set=key) }}"
+     {% if key == feature_set %}aria-current="page"{% endif %} title="{{ hint }}">{{ label }}</a>
+  {% endfor %}
+  <p class="muted">{{ feature_sets[feature_set][1] }}
+    {% if feature_set == "stored" %}PersonalBest, SeasonBest and their corrected versions, the seasonal sub-10 rates and
+    the home and away medians{% if results.added_features %} (the finals ones too, in a final){% endif %} count the race itself; time-corrected is the race's own time adjusted for wind and
+    altitude, and GlickoRating is the rating after the race.{% else %}Those columns are rebuilt without the race, and
+    GlickoRating is the athlete's rating after their previous race.{% endif %}
+    {% if "RoundStage" in results.features %}In both, <code>wind</code>, <code>RoundStage</code> (the round as a stage:
+    heat 0, quarterfinal 1, semifinal 2, final 3), <code>ageDuringResult</code> and <code>altitude</code> are the race's
+    own conditions.{% endif %}</p>
+</nav>
+{% endif %}
+
+{% if not page %}
+<section class="model-card">
+  <h2>Not run on this feature set</h2>
+  <p>This model's latest run fitted {% for key in results.feature_sets %}"{{ feature_sets[key][0] }}"{{ ", " if not loop.last }}{% endfor %}
+    only. To fit this feature set too, run <code>docker compose run --rm models {{ module }} --feature-sets
+    {% for key in feature_sets %}{{ key }}{{ " " if not loop.last }}{% endfor %}</code>.</p>
+</section>
+{% else %}
+
+<section class="model-card">
+  <h2>Data</h2>
+  <p>{{ "{:,}".format(d.rows) }} athletes in {{ "{:,}".format(d.races) }} races (same venue, date and round in
+    <code>rankingdata</code>, 2 or more athletes) by {{ "{:,}".format(d.athletes) }} sprinters{% if results.train_start %},
+    from {{ results.train_start[:4] }} on (the races before still count toward the features, such as personal bests){% endif %}.
+    Features: {% for f in results.features %}<code>{{ f }}</code>{{ ", " if not loop.last }}{% endfor %}.
+    {% if results.sample %}<strong>A sample of {{ pct(results.sample, 0) }} of the races.</strong>{% endif %}</p>
+  {% set valid_use = "Early stopping: when to stop adding trees" if model in boosted else
+                     "Choosing the settings (placement accuracy), and early stopping" if model in tunings else
+                     "Choosing the settings and number of features (placement accuracy), and early stopping" if model in transformers else
+                     "Picking C, the penalty" if kind == "bradley" else
+                     "Rescaling the probabilities" if model in bayesian or model == "bart" else
+                     "Picking the penalty α and rescaling the probabilities" if kind == "ridge" else
+                     "Picking the penalty λ and rescaling the probabilities" %}
+  <div class="grid-wrap">
+  <table class="model-table compact">
+    <thead><tr><th>Split</th><th>Dates</th><th class="num">Races</th><th class="num">Athletes in races</th><th>Used for</th></tr></thead>
+    <tbody>
+      {% for name, use in (("train", "Training"), ("valid", valid_use), ("test", "Every result below")) %}
+      {% set s = d.splits[name] %}
+      <tr><td>{{ name|capitalize }}</td><td>{{ s.first }} to {{ s.last }}</td><td class="num">{{ "{:,}".format(s.races) }}</td>
+          <td class="num">{{ "{:,}".format(s.rows) }}</td><td>{{ use }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  <p class="muted">Races by number of athletes: {% for label in page.field_sizes %}{{ label }}: {{ "{:,}".format(d.field_sizes[label]) }}{{ ", " if not loop.last }}{% endfor %}.
+    Run {{ saved.strftime("%Y-%m-%d %H:%M UTC") if saved else results.created }} with
+    {% for lib, v in results.versions.items() %}{{ lib }} {{ v }}{{ ", " if not loop.last }}{% endfor %}.</p>
+</section>
+
+{% macro shap_plot(plot, name, note, unit, axis) %}
+<figure class="shap-plot">
+  <figcaption>{{ name }} <span class="muted">({{ note }})</span></figcaption>
+  <svg viewBox="0 0 {{ plot.width }} {{ plot.height }}" role="img" aria-label="SHAP summary plot for {{ name }}">
+    <line class="zero" x1="{{ plot.zero }}" x2="{{ plot.zero }}" y1="0" y2="{{ plot.axis_y }}"></line>
+    {% for row in plot.rows %}
+    <g>
+      <title>{{ row.feature }}: mean |SHAP| {{ "%.3f"|format(row.mean_abs) }} {{ unit }}</title>
+      <text class="label" x="{{ plot.plot_left - 8 }}" y="{{ row.y + 4 }}" text-anchor="end">{{ row.feature }}</text>
+      {% for cx, cy, q in row.dots %}<circle class="{{ q }}" cx="{{ cx }}" cy="{{ cy }}" r="1.8"></circle>{% endfor %}
+    </g>
+    {% endfor %}
+    <line class="axis" x1="{{ plot.plot_left }}" x2="{{ plot.plot_right }}" y1="{{ plot.axis_y }}" y2="{{ plot.axis_y }}"></line>
+    {% for tx, t in plot.ticks %}
+    <text class="tick" x="{{ tx }}" y="{{ plot.axis_y + 14 }}" text-anchor="middle">{{ "%+.2f"|format(t) if t else "0" }}</text>
+    {% endfor %}
+    <text class="tick" x="{{ (plot.plot_left + plot.plot_right) / 2 }}" y="{{ plot.axis_y + 28 }}" text-anchor="middle">{{ axis }}</text>
+  </svg>
+</figure>
+{% endmacro %}
+
+{% macro shap_legend() %}
+<p class="shap-legend"><span>Feature value:</span> <span>low</span>
+  {% for q in range(5) %}<span class="swatch q{{ q }}"></span>{% endfor %} <span>high</span>
+  <span class="swatch qn"></span> <span>missing</span></p>
+{% endmacro %}
+
+{% macro field_size_table(name, scores) %}
+<div class="grid-wrap">
+<table class="model-table">
+  <thead><tr><th>Model</th>{% for label in page.field_sizes %}<th class="num">{{ label }}</th>{% endfor %}</tr></thead>
+  <tbody>
+    <tr><td>{{ name }}</td>{% for label in page.field_sizes %}<td class="num">{{ pct(scores.by_field_size[label]) }}</td>{% endfor %}</tr>
+    <tr class="baseline-row"><td>Baseline: personal best</td>{% for label in page.field_sizes %}<td class="num">{{ pct(b.personal_best.by_field_size[label]) }}</td>{% endfor %}</tr>
+    {% if b.glicko %}<tr class="baseline-row"><td>Baseline: Glicko rating</td>{% for label in page.field_sizes %}<td class="num">{{ pct(b.glicko.by_field_size[label]) }}</td>{% endfor %}</tr>{% endif %}
+  </tbody>
+</table>
+</div>
+{% endmacro %}
+
+{% macro championship_head() %}
+<thead>
+  <tr><th>Model</th>{% for code, name in page.championships %}<th class="num">{{ name }}{% if code != "Other" %} ({{ code }}){% endif %}</th>{% endfor %}</tr>
+  <tr class="counts"><th>Test races (athletes)</th>{% for code, name in page.championships %}{% set c = d.championships[code] %}
+    <th class="num">{{ "{:,}".format(c.races) if c else 0 }} ({{ "{:,}".format(c.rows) if c else 0 }})</th>{% endfor %}</tr>
+</thead>
+{% endmacro %}
+
+{% macro championship_baselines() %}
+<tr class="baseline-row"><td>Baseline: personal best</td>{% for code, name in page.championships %}<td class="num">{{ pct(b.personal_best.by_championship[code]) }}</td>{% endfor %}</tr>
+{% if b.glicko %}<tr class="baseline-row"><td>Baseline: Glicko rating</td>{% for code, name in page.championships %}<td class="num">{{ pct(b.glicko.by_championship[code]) }}</td>{% endfor %}</tr>{% endif %}
+<tr class="baseline-row"><td>Baseline: random order</td>{% for code, name in page.championships %}<td class="num">{{ pct(b.random.by_championship[code]) }}</td>{% endfor %}</tr>
+{% endmacro %}
+
+{# The win and podium probabilities: Brier scores, log-loss, calibration (Plackett-Luce and Bayesian). #}
+{% macro forest_plot(f, aria) %}
+<figure class="forest-plot">
+  <svg viewBox="0 0 {{ f.width }} {{ f.height }}" role="img" aria-label="{{ aria }}">
+    <line class="zero" x1="{{ f.zero }}" x2="{{ f.zero }}" y1="0" y2="{{ f.axis_y }}"></line>
+    {% for r in f.rows %}
+    <g class="row">
+      <title>{{ r.part }}: {{ r.label }}: {{ "%+.4f"|format(r.mean) }} s (94%: {{ "%+.4f"|format(r.lo_value) }} to {{ "%+.4f"|format(r.hi_value) }})</title>
+      <text class="label" x="{{ f.label_x }}" y="{{ r.y + 4 }}" text-anchor="end">{{ r.label }}</text>
+      <line class="interval" x1="{{ r.lo }}" x2="{{ r.hi }}" y1="{{ r.y }}" y2="{{ r.y }}"></line>
+      <circle class="mark" cx="{{ r.x }}" cy="{{ r.y }}" r="4"></circle>
+    </g>
+    {% endfor %}
+    <line class="axis" x1="{{ f.left }}" x2="{{ f.right }}" y1="{{ f.axis_y }}" y2="{{ f.axis_y }}"></line>
+    {% for tx, t in f.ticks %}
+    <text class="tick" x="{{ tx }}" y="{{ f.axis_y + 14 }}" text-anchor="middle">{{ "%+.2f"|format(t) if t else "0" }}</text>
+    {% endfor %}
+    <text class="tick" x="{{ (f.left + f.right) / 2 }}" y="{{ f.axis_y + 28 }}" text-anchor="middle">Seconds on the expected time</text>
+  </svg>
+</figure>
+{% endmacro %}
+
+{# by: what a final's athletes are ordered by, the expected time (Bayesian, BART), the predicted gap from the
+   race's average (ridge) or the model's score (LightGBM v3's lambdarank, higher is better; not shown, as its
+   values mean nothing outside the race). #}
+{% macro final_table(f, by="time") %}
+{% set final_orders = {"time": ("expected time", "Expected time"), "gap": ("predicted gap", "Predicted gap"),
+                       "score": ("score", none)} %}
+{# The small transformer's finals carry LightGBM v3 w/ peaking's predicted place beside its own. #}
+{% set with_lightgbm = f.athletes and f.athletes[0].lightgbm is defined %}
+<div class="grid-wrap">
+<table class="model-table compact finals">
+  <thead><tr><th class="num" title="Predicted place, by {{ final_orders[by][0] }}">Pred.</th>
+    {% if with_lightgbm %}<th class="num" title="LightGBM v3 w/ peaking's predicted place">LightGBM</th>{% endif %}<th>Athlete</th>
+    {% if final_orders[by][1] %}<th class="num">{{ final_orders[by][1] }}</th>{% endif %}<th class="num">P(win)</th><th class="num">P(top 3)</th>
+    <th class="num">Place</th><th class="num">Time</th></tr></thead>
+  <tbody>
+    {# LightGBM v3's athletes by their chance of winning, highest first; the rest in predicted order. #}
+    {% for a in (f.athletes|sort(attribute="win", reverse=true) if by == "score" else f.athletes) %}
+    <tr{% if a.place <= 3 %} class="medal"{% endif %}><td class="num">{{ a.predicted }}</td>
+      {% if with_lightgbm %}<td class="num">{{ a.lightgbm }}</td>{% endif %}
+      <td>{{ a.name or a.athleteId }}{% if a.country %} <span class="muted">({{ a.country }})</span>{% endif %}{% if not a.known %} <span class="muted" title="Not in the training races: ability from the prior">new</span>{% endif %}</td>
+      {% if by != "score" %}<td class="num">{{ "%+.3f"|format(a.expected) if by == "gap" else secs(a.expected) }}</td>{% endif %}<td class="num">{{ pct(a.win) }}</td><td class="num">{{ pct(a.podium) }}</td>
+      <td class="num{% if a.place == a.predicted %} strong{% endif %}">{{ a.place }}</td><td class="num">{{ "%.2f"|format(a.time) }}</td></tr>
+    {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endmacro %}
+
+{% macro finals_card(finals, by="time") %}
+<!-- Each championship final in the test races: the predicted order against the result. -->
+<section class="model-card" id="finals">
+  <h2>Championship finals</h2>
+  <p class="muted">The finals of the test races' championships, {% if by == "score" %}each athlete in order of their
+    Plackett-Luce chance of winning, highest first, with that and their chance of a podium place{% else %}each athlete in
+    predicted order (by {{ {"time": "expected time", "gap": "predicted gap"}[by] }}) with their simulated chances of winning
+    and of a podium place{% endif %}, against the actual place and time. Medallists are
+    highlighted, and an actual place matching the predicted one is in bold.{% if by == "gap" %} Predicted gap: seconds from the
+    race's average time, below 0 faster. It isn't a predicted time: that would need the race's average, which isn't
+    known beforehand.{% elif by == "score" %}{% else %} “New”: not in the training races, so their ability comes from the prior.{% endif %}{% if finals[0].lightgbm_winner_right is defined %} LightGBM:
+    LightGBM v3 w/ peaking's predicted place, from a refit of its latest run.{% endif %}</p>
+  {% set with_lightgbm = finals[0].lightgbm_winner_right is defined %}
+  <div class="grid-wrap">
+  <table class="model-table compact">
+    <thead><tr><th>Championships</th><th class="num">Finals</th><th class="num">Predicted winner won</th>
+      <th class="num">Predicted top 3 in the top 3</th>
+      {% if with_lightgbm %}<th class="num">LightGBM: winner won</th><th class="num">LightGBM: top 3 in the top 3</th>{% endif %}
+      <th class="num">Actual winner's P(win), mean</th></tr></thead>
+    <tbody>
+      {% for g in finals %}
+      <tr><td>{{ g.heading }}</td><td class="num">{{ g.count }}</td><td class="num">{{ pct(g.winner_right) }}</td>
+        <td class="num">{{ pct(g.podium_right) }}</td>
+        {% if with_lightgbm %}<td class="num">{{ pct(g.lightgbm_winner_right) }}</td><td class="num">{{ pct(g.lightgbm_podium_right) }}</td>{% endif %}
+        <td class="num">{{ pct(g.winner_chance) if g.winner_chance is number else "—" }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% for g in finals %}
+  {% if g.key == "major" %}
+  {% for f in g.races %}
+  <h3>{{ f.name }}, {{ f.venue }}, {{ f.date }}{% if f.wind is number %} <span class="muted small">(wind {{ "%+.1f"|format(f.wind) }} m/s)</span>{% endif %}</h3>
+  {{ final_table(f, by) }}
+  {% endfor %}
+  {% else %}
+  <details class="finals-list">
+    <summary>{{ g.heading }}: {{ g.count }} finals</summary>
+    {% for f in g.races %}
+    <h4>{{ f.venue }}, {{ f.date }}{% if f.wind is number %} <span class="muted small">(wind {{ "%+.1f"|format(f.wind) }} m/s)</span>{% endif %}</h4>
+    {{ final_table(f, by) }}
+    {% endfor %}
+  </details>
+  {% endif %}
+  {% endfor %}
+</section>
+{% endmacro %}
+
+{# Place RMSE and MAE (model_results.py's placement_scores); "—" for runs saved before they were added. #}
+{% macro place_error_cells(s) %}
+<td class="num">{{ "%.2f"|format(s.place_rmse) if s.place_rmse is number else "—" }}</td><td class="num">{{ "%.2f"|format(s.place_mae) if s.place_mae is number else "—" }}</td>
+{%- endmacro %}
+
+{% macro probability_card(pr, winner_accuracy, about) %}
+<!-- P(win) = e^s / the race's total; P(top 3) sums exactly over who takes the places in front. -->
+<section class="model-card" id="probabilities">
+  <h2>Win and podium probabilities</h2>
+  <p class="muted">Each test athlete's probability of winning their race, and of finishing in the top 3 (on the
+    {{ "{:,}".format(pr.podium_races) }} races of 4 or more athletes; in smaller races everyone makes it){{ about }}.</p>
+  {% if pr.rescaling %}
+  <p class="muted">Rescaled: {% if pr.rescaling.win[0] > 1 %}the model's own probabilities are underconfident (its
+    favourites win more often than it says){% else %}the model's own probabilities are overconfident (its favourites win
+    less often than it says){% endif %}, so each is put through q = 1 / (1 + e<sup>−(a·logit p + b)</sup>), then scaled so a race's add up to 1 winner
+    or 3 podium places, at most 1 each. a and b minimise the log-loss on the 2023 validation races: a =
+    {{ "%.2f"|format(pr.rescaling.win[0]) }}, b = {{ "%.2f"|format(pr.rescaling.win[1]) }} for winning, a =
+    {{ "%.2f"|format(pr.rescaling.podium[0]) }}, b = {{ "%.2f"|format(pr.rescaling.podium[1]) }} for the podium (a above 1
+    spreads the probabilities apart, a below 1 draws them together). The rows marked “unscaled” score the model's own probabilities.</p>
+  {% endif %}
+
+  <h3>Brier score and Brier skill score</h3>
+  <p class="muted">Brier score: the mean of (probability − outcome)², where the outcome is 1 if the athlete did it and 0 if
+    not; lower is better. Brier skill score: 1 − Brier ÷ a reference's Brier, the share of the reference's error the
+    model removes; 1 is perfect, 0 no better than the reference, below 0 worse. Two references: equal chance, every
+    athlete in a race given the same chance (1/n to win, 3/n for the top 3), and the base rate, every athlete given the
+    share of all test athletes who did it (the usual reference).</p>
+  <div class="grid-wrap">
+  <table class="model-table">
+    <thead>
+      <tr><th rowspan="2">Probability</th><th class="num" rowspan="2">Brier</th>
+        <th class="num group" colspan="2">Against equal chance</th><th class="num group" colspan="3">Against the base rate</th></tr>
+      <tr><th class="num">Brier</th><th class="num">Brier skill score</th>
+        <th class="num">Base rate</th><th class="num">Brier</th><th class="num">Brier skill score</th></tr>
+    </thead>
+    <tbody>
+      {% for kind, label in (("win", "Win"), ("podium", "Podium (top 3)")) %}{% set p = pr[kind] %}
+      <tr><td>{{ label }}</td><td class="num">{{ "%.4f"|format(p.brier) }}</td>
+        <td class="num">{{ "%.4f"|format(p.brier_uniform) }}</td><td class="num strong">{{ "%.3f"|format(p.brier_skill) }}</td>
+        <td class="num">{{ pct(p.base_rate) }}</td><td class="num">{{ "%.4f"|format(p.brier_base_rate) }}</td>
+        <td class="num strong">{{ "%.3f"|format(p.brier_skill_base_rate) }}</td></tr>
+      {% if pr.unscaled %}{% set p = pr.unscaled[kind] %}
+      <tr class="muted"><td>{{ label }}, unscaled</td><td class="num">{{ "%.4f"|format(p.brier) }}</td>
+        <td class="num">{{ "%.4f"|format(p.brier_uniform) }}</td><td class="num">{{ "%.3f"|format(p.brier_skill) }}</td>
+        <td class="num">{{ pct(p.base_rate) }}</td><td class="num">{{ "%.4f"|format(p.brier_base_rate) }}</td>
+        <td class="num">{{ "%.3f"|format(p.brier_skill_base_rate) }}</td></tr>
+      {% endif %}
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+
+  <h3>Log-loss and calibration</h3>
+  <p class="muted">Log-loss: the mean of −log P(what happened), against equal chance. Expected: the sum of the predicted
+    probabilities, to set against how many did it. Calibration error: the gap between the predicted probability and how
+    often it happened, averaged over the bins below and weighted by their athletes.</p>
+  <div class="grid-wrap">
+  <table class="model-table">
+    <thead><tr><th>Probability</th><th class="num">Athletes</th><th class="num">Did it</th><th class="num">Expected</th>
+      <th class="num">Log-loss</th><th class="num">Log-loss (equal chance)</th><th class="num">Calibration error</th></tr></thead>
+    <tbody>
+      {% for kind, label in (("win", "Win"), ("podium", "Podium (top 3)")) %}{% set p = pr[kind] %}
+      <tr><td>{{ label }}</td><td class="num">{{ "{:,}".format(p.athletes) }}</td><td class="num">{{ "{:,}".format(p.happened) }}</td>
+        <td class="num">{{ "{:,.0f}".format(p.expected) }}</td><td class="num">{{ "%.4f"|format(p.log_loss) }}</td>
+        <td class="num">{{ "%.4f"|format(p.log_loss_uniform) }}</td><td class="num">{{ pct(p.calibration_error, 2) }}</td></tr>
+      {% if pr.unscaled %}{% set p = pr.unscaled[kind] %}
+      <tr class="muted"><td>{{ label }}, unscaled</td><td class="num">{{ "{:,}".format(p.athletes) }}</td><td class="num">{{ "{:,}".format(p.happened) }}</td>
+        <td class="num">{{ "{:,.0f}".format(p.expected) }}</td><td class="num">{{ "%.4f"|format(p.log_loss) }}</td>
+        <td class="num">{{ "%.4f"|format(p.log_loss_uniform) }}</td><td class="num">{{ pct(p.calibration_error, 2) }}</td></tr>
+      {% endif %}
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  <p class="muted">The actual winners were given a {{ pct(pr.winner_probability) }} chance of winning on average
+    ({% if pr.unscaled %}{{ pct(pr.unscaled.winner_probability) }} unscaled; {% endif %}uniform: {{ pct(pr.winner_probability_uniform) }}), and the athlete given the best chance won
+    {{ pct(winner_accuracy) }} of the races.</p>
+
+  <h3>Calibration</h3>
+  <p class="muted">Test athletes grouped by their predicted probability: of those given, say, a 20–30% chance, how many
+    did it? A well-calibrated model's points lie on the diagonal; above it, the athletes did it more often than
+    predicted. Hover a point for its numbers.{% if pr.unscaled %} The dashed line is the unscaled probabilities.{% endif %}</p>
+  <div class="calibration">
+    {% for kind, label in (("win", "Win"), ("podium", "Podium (top 3)")) %}
+    {% set plot = page.calibration_plots[kind] %}
+    <div class="calibration-pair">
+      <figure class="calibration-plot">
+        <figcaption>{{ label }}{% if plot.unscaled_line %} <span class="cal-legend"><span class="key"><span class="swatch-line"></span>rescaled</span>
+          <span class="key"><span class="swatch-line dashed"></span>unscaled</span></span>{% endif %}</figcaption>
+        <svg viewBox="0 0 {{ plot.width }} {{ plot.height }}" role="img" aria-label="Calibration plot of the {{ label|lower }} probabilities">
+          {% for t, tx, ty in plot.ticks %}
+          <line class="grid" x1="{{ plot.left }}" x2="{{ plot.right }}" y1="{{ ty }}" y2="{{ ty }}"></line>
+          <line class="grid" x1="{{ tx }}" x2="{{ tx }}" y1="{{ plot.top }}" y2="{{ plot.bottom }}"></line>
+          <text class="tick" x="{{ plot.left - 6 }}" y="{{ ty + 4 }}" text-anchor="end">{{ "%d%%"|format(t * 100) }}</text>
+          <text class="tick" x="{{ tx }}" y="{{ plot.bottom + 14 }}" text-anchor="middle">{{ "%d%%"|format(t * 100) }}</text>
+          {% endfor %}
+          <line class="diagonal" x1="{{ plot.left }}" y1="{{ plot.bottom }}" x2="{{ plot.right }}" y2="{{ plot.top }}"></line>
+          {% if plot.unscaled_line %}<polyline class="unscaled" points="{{ plot.unscaled_line }}"></polyline>{% endif %}
+          <polyline class="series" points="{{ plot.line }}"></polyline>
+          {% for p in plot.points %}
+          <g class="point">
+            <title>{{ pct(p.lo, 0) }}–{{ pct(p.hi, 0) }} predicted: {{ "{:,}".format(p.athletes) }} athletes, mean predicted {{ pct(p.predicted) }}, did it {{ pct(p.actual) }}</title>
+            <circle class="hit" cx="{{ p.x }}" cy="{{ p.y }}" r="10"></circle>
+            <circle class="mark" cx="{{ p.x }}" cy="{{ p.y }}" r="4"></circle>
+          </g>
+          {% endfor %}
+          <text class="tick" x="{{ (plot.left + plot.right) / 2 }}" y="{{ plot.bottom + 30 }}" text-anchor="middle">Predicted probability</text>
+          <text class="tick" transform="translate(11 {{ (plot.top + plot.bottom) / 2 }}) rotate(-90)" text-anchor="middle">Did it</text>
+        </svg>
+      </figure>
+      <div class="grid-wrap">
+      <table class="model-table compact">
+        <thead><tr><th>Predicted</th><th class="num">Athletes</th><th class="num">Mean predicted</th><th class="num">Did it</th></tr></thead>
+        <tbody>
+          {% for p in plot.points %}
+          <tr><td>{{ pct(p.lo, 0) }}–{{ pct(p.hi, 0) }}</td><td class="num">{{ "{:,}".format(p.athletes) }}</td>
+            <td class="num">{{ pct(p.predicted) }}</td><td class="num">{{ pct(p.actual) }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+</section>
+{% endmacro %}
+
+{% macro classification_cells(c, strong=false) %}
+  {% for kind in ("win", "podium") %}{% set k = c[kind] %}
+  <td class="num{{ ' strong' if strong }}">{{ "%.3f"|format(k.auc) }}</td><td class="num">{{ "%.3f"|format(k.precision) }}</td>
+  <td class="num">{{ "%.3f"|format(k.recall) }}</td><td class="num">{{ "%.3f"|format(k.f1) }}</td>
+  {% endfor %}
+{% endmacro %}
+
+{# Simulated times against the actual ones (the Bayesian and BART models). #}
+{% macro ppc_card(checks, cutoff, train_note) %}
+<!-- Simulated times against the actual ones: summaries with Bayesian p-values, a histogram, interval coverage and PIT. -->
+<section class="model-card" id="checks">
+  <h2>Posterior predictive checks</h2>
+  <p class="muted">Data simulated from the fitted model, set against the actual times. On the test races, these are
+    the Monte Carlo runs above. On the training races, {{ "{:,}".format(checks.train.draws) }} {{ train_note }}. Bayesian p-value: the share of simulated data sets whose summary is at or
+    above the actual one. Near 0.5 is good; near 0 or 1, the model doesn't reproduce that feature of the data. Values
+    below 0.05 or above 0.95 are highlighted.</p>
+  {% for key, label in (("test", "Test races (2024–25, not used in fitting)"), ("train", "Training races (1980–2022)")) %}
+  {% set c = checks[key] %}
+  <h3>{{ label }}</h3>
+  <div class="ppc">
+    <figure class="ppc-plot">
+      <figcaption>Times: actual against simulated <span class="muted">({{ "{:,}".format(c.rows) }} results)</span></figcaption>
+      <p class="ppc-legend"><span class="key"><span class="swatch actual"></span> actual</span>
+        <span class="key"><span class="swatch simulated"></span> simulated (mean)</span>
+        <span class="key"><span class="swatch band"></span> simulated, 5th–95th percentile</span></p>
+      {% set p = c.plot %}
+      <svg viewBox="0 0 {{ p.width }} {{ p.height }}" role="img" aria-label="Histogram of the actual and simulated times, {{ label }}">
+        {% for ty, v in p.y_ticks %}
+        <line class="grid" x1="{{ p.left }}" x2="{{ p.right }}" y1="{{ ty }}" y2="{{ ty }}"></line>
+        <text class="tick" x="{{ p.left - 6 }}" y="{{ ty + 4 }}" text-anchor="end">{{ "%d%%"|format(v * 100) }}</text>
+        {% endfor %}
+        {% for bar in p.bars %}
+        <rect class="bar" x="{{ bar.x }}" y="{{ bar.y }}" width="{{ bar.w }}" height="{{ bar.h }}" rx="1"><title>{{ "%.2f"|format(bar.lo) }}–{{ "%.2f"|format(bar.hi) }} s: actual {{ pct(bar.observed) }}, simulated {{ pct(bar.mean) }}</title></rect>
+        {% endfor %}
+        <polygon class="band" points="{{ p.band }}"></polygon>
+        <polyline class="series" points="{{ p.line }}"></polyline>
+        <line class="axis" x1="{{ p.left }}" x2="{{ p.right }}" y1="{{ p.base }}" y2="{{ p.base }}"></line>
+        {% for tx, t in p.x_ticks %}
+        <text class="tick" x="{{ tx }}" y="{{ p.base + 14 }}" text-anchor="middle">{{ "%.1f"|format(t) }}</text>
+        {% endfor %}
+        <text class="tick" x="{{ (p.left + p.right) / 2 }}" y="{{ p.base + 28 }}" text-anchor="middle">Time (s)</text>
+      </svg>
+      <p class="muted small">Outside the plot: under {{ "%.2f"|format(p.first) }} s, actual {{ pct(p.below, 2) }}, simulated
+        {{ pct(p.below_rep, 2) }}; over {{ "%.2f"|format(p.last) }} s, actual {{ pct(p.above, 2) }}, simulated {{ pct(p.above_rep, 2) }}.</p>
+    </figure>
+    <div class="grid-wrap">
+    <table class="model-table compact">
+      <thead><tr><th>Summary</th><th class="num">Actual</th><th class="num">Simulated</th><th class="num">90% of simulations</th>
+        <th class="num">p-value</th></tr></thead>
+      <tbody>
+        {% for st in c.stats %}
+        {% set share = st.stat == "above_cutoff" %}
+        <tr><td>{{ st.label }}{% if share %} ({{ "%.2f"|format(cutoff) }} s){% endif %}</td>
+          <td class="num">{{ pct(st.observed, 2) if share else secs(st.observed) }}</td>
+          <td class="num">{{ pct(st.mean, 2) if share else secs(st.mean) }}</td>
+          <td class="num">{{ (pct(st.lo, 2) ~ " – " ~ pct(st.hi, 2)) if share else (secs(st.lo) ~ " – " ~ secs(st.hi)) }}</td>
+          <td class="num{% if st.p < 0.05 or st.p > 0.95 %} flag{% endif %}">{{ "%.2f"|format(st.p) }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    </div>
+  </div>
+  <div class="ppc">
+    <div class="grid-wrap">
+    <table class="model-table compact">
+      <thead><tr><th>Central predictive interval</th><th class="num">Actual time inside</th></tr></thead>
+      <tbody>
+        {% for cv in c.coverage %}
+        <tr><td>{{ pct(cv.interval, 0) }}</td><td class="num">{{ pct(cv.covered) }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    </div>
+    {% set q = c.pit_plot %}
+    <figure class="pit-plot">
+      <figcaption>PIT histogram</figcaption>
+      <svg viewBox="0 0 {{ q.width }} {{ q.height }}" role="img" aria-label="PIT histogram, {{ label }}">
+        {% for ty, v in q.y_ticks %}
+        <line class="grid" x1="{{ q.left }}" x2="{{ q.right }}" y1="{{ ty }}" y2="{{ ty }}"></line>
+        <text class="tick" x="{{ q.left - 6 }}" y="{{ ty + 4 }}" text-anchor="end">{{ "%d%%"|format(v * 100) }}</text>
+        {% endfor %}
+        {% for bar in q.bars %}
+        <rect class="bar" x="{{ bar.x }}" y="{{ bar.y }}" width="{{ bar.w }}" height="{{ bar.h }}" rx="1"><title>{{ "%.1f"|format(bar.lo) }}–{{ "%.1f"|format(bar.hi) }}: {{ pct(bar.share) }} of athletes</title></rect>
+        {% endfor %}
+        <line class="ideal" x1="{{ q.left }}" x2="{{ q.right }}" y1="{{ q.ideal }}" y2="{{ q.ideal }}"></line>
+        {% for tx, t in q.x_ticks %}
+        <text class="tick" x="{{ tx }}" y="{{ q.base + 14 }}" text-anchor="middle">{{ t }}</text>
+        {% endfor %}
+        <text class="tick" x="{{ (q.left + q.right) / 2 }}" y="{{ q.base + 27 }}" text-anchor="middle">Where the actual time fell</text>
+      </svg>
+    </figure>
+    <p class="muted small ppc-note">How often the actual time fell inside the athlete's central 50%, 80%, 90% and 95%
+      simulated range; a calibrated model matches each. PIT: where the actual time fell in the athlete's simulated times (0:
+      faster than every simulation, 1: slower). Calibrated, each tenth holds 10% (the dashed line). A U shape means the
+      spread is too narrow and a hump means it's too wide; a slope means the times are biased.</p>
+  </div>
+  {% endfor %}
+</section>
+{% endmacro %}
+
+{% if model in boosted %}
+{% if model == "lightgbm_v3_cumulative" %}
+<section class="model-card">
+  <h2>Added features</h2>
+  <p class="muted">The best LightGBM model on the test races, {{ results.source }} (learning to rank with lambdarank, dart
+    boosting, {{ results.params.num_iterations }} trees of {{ results.params.num_leaves }} leaves, GOSS, extra trees and
+    monotone constraints on the times and Glicko rating), refitted with its exact settings and these inputs added instead
+    of LightGBM v3's (no <code>SlowRaces</code>, <code>Consistency</code>, <code>Home</code>, <code>CoastHistory</code> or
+    <code>CoastHistory_Round</code>). The added inputs get no monotone constraint. The first row below is the same model
+    without them, refitted in the same run.</p>
+  {{ cumulative_list() }}
+</section>
+{% elif model in ("lightgbm_v3", "lightgbm_v3_champs") %}
+<section class="model-card">
+  <h2>Added features</h2>
+  <p class="muted">The best LightGBM model on the test races, {{ results.source }} (learning to rank with lambdarank, dart
+    boosting, {{ results.params.num_iterations }} trees of {{ results.params.num_leaves }} leaves, GOSS, extra trees and
+    monotone constraints on the times and Glicko rating), refitted with its exact settings and these inputs added. The
+    first row below is the same model without them, refitted in the same run.</p>
+  {{ v3_inputs_list() }}
+</section>
+{% elif model == "lightgbm_v3_peaking" %}
+<section class="model-card">
+  <h2>Added features</h2>
+  <p class="muted">The best LightGBM model on the test races, {{ results.source }} (learning to rank with lambdarank, dart
+    boosting, {{ results.params.num_iterations }} trees of {{ results.params.num_leaves }} leaves, GOSS, extra trees and
+    monotone constraints on the times and Glicko rating), refitted with its exact settings, LightGBM v3's inputs and these
+    peaking-ability inputs added. The first row below is the same model without any of them, refitted in the same run.</p>
+  {{ v3_inputs_list() }}
+  {{ peaking_list() }}
+</section>
+{% elif model == "lightgbm_v3_interactions" %}
+<section class="model-card">
+  <h2>Added features</h2>
+  <p class="muted">LightGBM v3 w/ peaking ({{ results.source }}'s settings with LightGBM v3's and the peaking-ability
+    inputs) with interactions between features added: each is the product of two features, from the feature set's own
+    values, so for "Before the race" both come from the athlete's earlier races. Trees can find interactions themselves,
+    but with {{ results.params.num_leaves }} leaves a tree has few splits to spend on them. The interactions get no
+    monotone constraint. The first row below is the same model without any of the added inputs, refitted in the same run.</p>
+  <ul class="muted">
+    {% for a, b in results.interactions %}<li><code>{{ a }}*{{ b }}</code></li>{% endfor %}
+  </ul>
+  {{ v3_inputs_list() }}
+  {{ peaking_list() }}
+</section>
+{% elif results.added_features %}
+<section class="model-card">
+  <h2>Added features</h2>
+  <p class="muted">The same six models as the Gradient boosting tab, with these finals-only features added (a final is
+    any round starting "Final"). Every row gets them, a heat included, from the athlete's finals before it, and they're
+    empty until there is one:</p>
+  <ul class="muted">
+    <li><code>PerformanceMovingAverage_Finals</code> and <code>PerformanceMovingAverage_Finals_Time-Corrected</code>: the
+      mean time (or time-corrected time) of the athlete's last 3 or fewer finals before the race, restarting each season.</li>
+    <li><code>PlacementAverage_Finals</code>: the mean place of the athlete's last 3 or fewer finals before the race,
+      restarting each season{% if results.created < "2026-11-15T10:15" %} (across seasons in this run, which predates that
+      change){% endif %}.</li>
+    <li><code>AwayMedianPlacement_Finals</code> and <code>HomeMedianPlacement_Finals</code>: the median place of the
+      athlete's away (home) finals so far in the season. As stored they count the race itself when it's a final, so for
+      "Before the race" they're rebuilt from the season's earlier finals only.</li>
+  </ul>
+</section>
+{% endif %}
+<section class="model-card">
+  <h2>Test results</h2>
+  <p class="muted">Placement accuracy: the share of test athletes whose predicted place in their race (1st, 2nd, 3rd, …)
+    is their actual place (by <code>pos</code>, then time where places repeat). Winner: races whose predicted winner won.
+    Podium: the share of predicted top-3 places that went to an athlete who made the top 3, in races of 4 or more.
+    Whole race: races with every place right. Place RMSE and MAE: how many places the predicted place is off from
+    the actual one (root mean square and mean absolute), for every model, ranking included. RMSE and MAE: error of
+    the predicted times, in seconds.</p>
+  <div class="grid-wrap">
+  <table class="model-table">
+    <thead><tr><th>Algorithm</th><th>Approach</th><th>Objective</th><th class="num">Placement accuracy</th>
+      <th class="num">Winner</th><th class="num">Podium</th><th class="num">Whole race</th>
+      <th class="num">Place RMSE</th><th class="num">Place MAE</th><th class="num">RMSE (s)</th><th class="num">MAE (s)</th>
+      <th class="num">Trees</th><th class="num">Training</th></tr></thead>
+    <tbody>
+      {% if page.reference %}{% set r = page.reference %}
+      <tr><td>LightGBM (dart #68, without the added features)</td><td>{{ page.models[0].approach_label }}</td><td><code>{{ page.models[0].objective }}</code></td>
+        <td class="num">{{ pct(r.placement_accuracy, 2) }}</td><td class="num">{{ pct(r.winner_accuracy) }}</td>
+        <td class="num">{{ pct(r.classification.podium.precision) if r.classification else "—" }}</td>
+        <td class="num">{{ pct(r.order_accuracy) }}</td>{{ place_error_cells(r) }}<td class="num">—</td><td class="num">—</td>
+        <td class="num">{{ "{:,}".format(r.trees) }}</td><td class="num">{{ "%.0f"|format(r.fit_seconds) }} s</td></tr>
+      {% endif %}
+      {% for m in page.models %}
+      <tr><td>{{ m.algorithm }}{% if page.reference %} (dart #68 + added features){% endif %}</td><td>{{ m.approach_label }}</td><td><code>{{ m.objective }}</code></td>
+        <td class="num strong">{{ pct(m.placement_accuracy, 2) }}</td><td class="num">{{ pct(m.winner_accuracy) }}</td>
+        <td class="num">{{ pct(m.classification.podium.precision) if m.classification else "—" }}</td>
+        <td class="num">{{ pct(m.order_accuracy) }}</td>{{ place_error_cells(m) }}<td class="num">{{ secs(m.rmse) }}</td><td class="num">{{ secs(m.mae) }}</td>
+        <td class="num">{{ "{:,}".format(m.trees) }}</td><td class="num">{{ "%.0f"|format(m.fit_seconds) }} s</td></tr>
+      {% endfor %}
+    </tbody>
+    <tbody class="baselines">
+      <tr><td colspan="3">Baseline: random order</td><td class="num">{{ pct(b.random.placement_accuracy, 2) }}</td>
+        <td></td><td class="num">{{ pct(b.random.classification.podium.precision) if b.random.classification else "—" }}</td><td></td>{{ place_error_cells(b.random) }}<td colspan="4"></td></tr>
+      <tr><td colspan="3">Baseline: order by personal best before the race</td><td class="num">{{ pct(b.personal_best.placement_accuracy, 2) }}</td>
+        <td class="num">{{ pct(b.personal_best.winner_accuracy) }}</td><td class="num">{{ pct(b.personal_best.classification.podium.precision) if b.personal_best.classification else "—" }}</td><td class="num">{{ pct(b.personal_best.order_accuracy) }}</td>{{ place_error_cells(b.personal_best) }}<td colspan="4"></td></tr>
+      {% if b.glicko %}<tr><td colspan="3">Baseline: order by Glicko rating before the race</td><td class="num">{{ pct(b.glicko.placement_accuracy, 2) }}</td>
+        <td class="num">{{ pct(b.glicko.winner_accuracy) }}</td><td class="num">{{ pct(b.glicko.classification.podium.precision) }}</td><td class="num">{{ pct(b.glicko.order_accuracy) }}</td>{{ place_error_cells(b.glicko) }}<td colspan="4"></td></tr>{% endif %}
+      <tr><td colspan="3">Baseline: every time the training mean</td><td colspan="6"></td>
+        <td class="num">{{ secs(b.mean_time.rmse) }}</td><td class="num">{{ secs(b.mean_time.mae) }}</td><td colspan="2"></td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <h3>Placement accuracy by number of athletes in the race</h3>
+  <div class="grid-wrap">
+  <table class="model-table">
+    <thead><tr><th>Model</th>{% for label in page.field_sizes %}<th class="num">{{ label }}</th>{% endfor %}</tr></thead>
+    <tbody>
+      {% if page.reference %}
+      <tr><td>Without the added features</td>{% for label in page.field_sizes %}<td class="num">{{ pct(page.reference.by_field_size[label]) }}</td>{% endfor %}</tr>
+      {% endif %}
+      {% for m in page.models %}
+      <tr><td>{{ m.algorithm }} {{ m.approach }}</td>{% for label in page.field_sizes %}<td class="num">{{ pct(m.by_field_size[label]) }}</td>{% endfor %}</tr>
+      {% endfor %}
+      <tr class="baseline-row"><td>Baseline: personal best</td>{% for label in page.field_sizes %}<td class="num">{{ pct(b.personal_best.by_field_size[label]) }}</td>{% endfor %}</tr>
+      {% if b.glicko %}<tr class="baseline-row"><td>Baseline: Glicko rating</td>{% for label in page.field_sizes %}<td class="num">{{ pct(b.glicko.by_field_size[label]) }}</td>{% endfor %}</tr>{% endif %}
+    </tbody>
+  </table>
+  </div>
+
+  {% if page.models[0].winner_by_field_size %}
+  <!-- winner_by_field_size in model_results.py's placement_scores; runs before it was added have none. -->
+  <h3>Winner accuracy by number of athletes in the race</h3>
+  <p class="muted">The share of test races of each size whose predicted winner won. With more athletes there are more
+    to pick from, so guessing gets 1 in the number of athletes.</p>
+  {% set races = page.models[0].races_by_field_size %}
+  <div class="grid-wrap">
+  <table class="model-table">
+    <thead><tr><th>Model</th>{% for label in page.winner_field_sizes %}<th class="num">{{ label }}</th>{% endfor %}</tr></thead>
+    <tbody>
+      {% if page.reference and page.reference.winner_by_field_size %}
+      <tr><td>Without the added features</td>{% for label in page.winner_field_sizes %}<td class="num">{{ pct(page.reference.winner_by_field_size[label]) }}</td>{% endfor %}</tr>
+      {% endif %}
+      {% for m in page.models %}
+      <tr><td>{{ m.algorithm }} {{ m.approach }}</td>{% for label in page.winner_field_sizes %}<td class="num strong">{{ pct(m.winner_by_field_size[label]) }}</td>{% endfor %}</tr>
+      {% endfor %}
+      {% if b.personal_best.winner_by_field_size %}<tr class="baseline-row"><td>Baseline: personal best</td>{% for label in page.winner_field_sizes %}<td class="num">{{ pct(b.personal_best.winner_by_field_size[label]) }}</td>{% endfor %}</tr>{% endif %}
+      {% if b.glicko and b.glicko.winner_by_field_size %}<tr class="baseline-row"><td>Baseline: Glicko rating</td>{% for label in page.winner_field_sizes %}<td class="num">{{ pct(b.glicko.winner_by_field_size[label]) }}</td>{% endfor %}</tr>{% endif %}
+      <tr class="baseline-row"><td>Test races</td>{% for label in page.winner_field_sizes %}<td class="num">{{ "{:,}".format(races[label]) }}</td>{% endfor %}</tr>
+    </tbody>
+  </table>
+  </div>
+  {% endif %}
+
+  {% if d.championships %}
+  <!-- A race counts under a championship when any of its athletes' rows has that competition code. -->
+  <h3>Placement accuracy at championships</h3>
+  <p class="muted">Test races whose <code>competition</code> is NC, OG, WC or OT, and every other race. The Olympic Games,
+    World Championships and Olympic Trials had few races in 2024–2025, so their figures rest on about 100 athletes each.</p>
+  <div class="grid-wrap">
+  <table class="model-table">
+    {{ championship_head() }}
+    <tbody>
+      {% if page.reference %}
+      <tr><td>Without the added features</td>{% for code, name in page.championships %}<td class="num">{{ pct(page.reference.by_championship[code]) }}</td>{% endfor %}</tr>
+      {% endif %}
+      {% for m in page.models %}
+      <tr><td>{{ m.algorithm }} {{ m.approach }}</td>{% for code, name in page.championships %}<td class="num">{{ pct(m.by_championship[code]) }}</td>{% endfor %}</tr>
+      {% endfor %}
+      {{ championship_baselines() }}
+    </tbody>
+  </table>
+  </div>
+  {% endif %}
+
+  {% if page.models[0].classification %}
+  <!-- Winning and the podium as yes/no predictions: classification_scores in model_results.py. -->
+  <h3>Winner and podium: ROC-AUC, precision and recall</h3>
+  <p class="muted">Winning and making the podium (top 3) as yes/no predictions. The predicted winner is the athlete the
+    model places 1st in their race, the predicted podium its top 3; the podium counts races of 4 or more athletes, since in
+    smaller races everyone makes it. Precision: the share of predicted winners (podium finishers) who were. Recall: the
+    share of actual winners (podium finishers) it predicted; a little below precision, as some races have two athletes
+    sharing 1st (or 3rd). F1: their harmonic mean. ROC-AUC: of every pair of a winner (podium finisher) and another
+    athlete in the same race, the share where the model scored the winner higher; 0.5 is guessing. Scores are compared
+    only within a race; regression models score by predicted time, faster higher.</p>
+  <div class="grid-wrap">
+  <table class="model-table">
+    <thead>
+      <tr><th rowspan="2">Model</th><th class="num group" colspan="4">Win</th><th class="num group" colspan="4">Podium (top 3)</th></tr>
+      <tr>{% for _ in range(2) %}<th class="num">ROC-AUC</th><th class="num">Precision</th><th class="num">Recall</th><th class="num">F1</th>{% endfor %}</tr>
+    </thead>
+    <tbody>
+      {% if page.reference %}
+      <tr><td>Without the added features</td>{{ classification_cells(page.reference.classification) }}</tr>
+      {% endif %}
+      {% for m in page.models %}
+      <tr><td>{{ m.algorithm }} {{ m.approach }}</td>{{ classification_cells(m.classification, true) }}</tr>
+      {% endfor %}
+    </tbody>
+    <tbody class="baselines">
+      {% if b.personal_best.classification %}
+      <tr><td>Baseline: personal best</td>{{ classification_cells(b.personal_best.classification) }}</tr>
+      {% endif %}
+      {% if b.glicko %}
+      <tr><td>Baseline: Glicko rating</td>{{ classification_cells(b.glicko.classification) }}</tr>
+      {% endif %}
+      {% if b.random.classification %}
+      <tr><td>Baseline: random order</td>{{ classification_cells(b.random.classification) }}</tr>
+      {% endif %}
+    </tbody>
+  </table>
+  </div>
+  {% endif %}
+</section>
+
+{% if page.probabilities %}
+{{ probability_card(page.probabilities, page.models[0].winner_accuracy,
+   ", from the lambdarank scores taken as Plackett-Luce strengths: P(win) = e^s ÷ the race's sum of e^s, and P(top 3) summed exactly over who takes the places in front. Lambdarank fits P(i ahead of j) = 1 / (1 + e^−(s_i − s_j)), the same pairwise form, but it optimises the order (NDCG), not these probabilities, so the rescaling below matters") }}
+{% endif %}
+
+{% if page.finals %}
+{{ finals_card(page.finals, "score") }}
+{% endif %}
+
+{% macro importance_table(rows, unit, std=none) %}
+<div class="grid-wrap">
+<table class="model-table importance">
+  <thead><tr><th>Feature</th>{% for k in page.model_keys %}<th class="num">{{ k|replace(" ", "<br>")|safe }}</th>{% endfor %}</tr></thead>
+  <tbody>
+    {% for feature, cells in rows %}
+    <tr><td><code>{{ feature }}</code></td>
+      {% for value, width in cells %}
+      {% set key = page.model_keys[loop.index0] %}
+      <td class="num bar-cell"{% if std %} title="± {{ '%.2f'|format(std[key][feature]) }} {{ unit }} over the shuffles"{% endif %}>
+        <span class="bar" style="width: {{ '%.1f'|format(width) }}%"></span><span class="bar-value">{{ "%.2f"|format(value) if value is not none else "—" }}</span></td>
+      {% endfor %}
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endmacro %}
+
+<section class="model-card">
+  <h2>Feature importance for placements</h2>
+  <h3>Permutation importance</h3>
+  <p class="muted">Percentage points of placement accuracy lost when a feature's values are shuffled among the test
+    athletes (mean of {{ 5 }} shuffles; hover for the spread). Near 0 or below: the model doesn't rely on it.</p>
+  {{ importance_table(page.permutation, "points", page.permutation_std) }}
+  <h3>Split gain (information gain)</h3>
+  <p class="muted">Each feature's share (%) of the model's total gain from its splits while training: XGBoost
+    <code>total_gain</code>, LightGBM <code>gain</code>, CatBoost <code>PredictionValuesChange</code>. Boosted trees split on
+    the gain in their loss, not on a Gini index, so this is their equivalent.</p>
+  {{ importance_table(page.gain, "%") }}
+</section>
+
+{% if page.shap_models %}
+<section class="model-card">
+  <h2>SHAP values (regression models)</h2>
+  <p class="muted">Mean |SHAP| over 2,000 test athletes: how many seconds a feature moves the predicted time, on average.
+    The arrow says which way higher values push it: ↑ slower, ↓ faster.</p>
+  <div class="grid-wrap">
+  <table class="model-table importance">
+    <thead><tr><th>Feature</th>{% for a in page.shap_models %}<th class="num">{{ a }}</th>{% endfor %}</tr></thead>
+    <tbody>
+      {% for feature, cells in page.shap_table %}
+      <tr><td><code>{{ feature }}</code></td>
+        {% for value, width in cells %}
+        {% set dir = page.shap_direction[page.shap_models[loop.index0]][feature] %}
+        <td class="num bar-cell"><span class="bar" style="width: {{ '%.1f'|format(width) }}%"></span><span class="bar-value">{{ "%.3f"|format(value) }}
+          <span class="dir" title="{{ 'Higher values: slower predicted time' if dir and dir > 0.1 else 'Higher values: faster predicted time' if dir and dir < -0.1 else 'No clear direction' }}">{{ "↑" if dir and dir > 0.1 else "↓" if dir and dir < -0.1 else "·" }}</span></span></td>
+        {% endfor %}
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+
+  <h3>Summary plots</h3>
+  <p class="muted">Each dot is one test athlete: its position is the feature's SHAP value (seconds added to, or taken
+    off, the predicted time), its colour the feature's value.</p>
+  {{ shap_legend() }}
+  <div class="shap-plots">
+    {% for a in page.shap_models %}
+    {{ shap_plot(page.shap_plots[a], a, "mean prediction %.3f s"|format(page.shap_base[a]), "s", "SHAP value (s)") }}
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+
+{% elif model in transformers %}
+{# The small transformer (small_transformer_test.py): its test scores beside LightGBM v3 w/ peaking's and the
+   baselines', its settings, and the feature selection. #}
+{% set t = page.model %}{% set g = page.lightgbm %}{% set info = page.info %}
+<section class="model-card">
+  <h2>The model</h2>
+  <p class="muted">Each race is a set of athletes. A 2-layer MLP encodes each athlete's features (each standardised, less
+    the race's mean of it, and a missing flag) to an embedding; {{ info.params.layers }} transformer layers with
+    {{ page.search.heads }} attention heads let each athlete's embedding attend to the rest of the field (no positional
+    encoding, so the stored order can't leak); a ranking head scores each athlete and a second head predicts their time
+    less the race's mean. The loss is the ranking loss ({{ "Plackett-Luce negative log-likelihood" if info.params.rank_loss
+    == "plackett_luce" else "ListNet" }}) plus {{ "%.3g"|format(info.params.reg_weight) }} × the relative time's mean
+    squared error; places come from the ranking score. Optuna's TPE sampler chose the settings and the number of features
+    on the 2023 validation races' placement accuracy ({{ info.complete }} trials finished, {{ info.pruned }} stopped early
+    by the median pruner, {{ "%.0f"|format(info.minutes) }} min), each trained up to {{ page.search.max_epochs }} epochs,
+    stopping after {{ page.search.patience }} without a better validation accuracy. {{ "{:,}".format(info.parameters) }}
+    parameters.</p>
+  <div class="grid-wrap">
+  <h3>Settings chosen</h3>
+  <p class="muted">The transformer's settings were chosen by Optuna on the 2023 validation races. LightGBM v3 w/ peaking's are
+    fixed: dart trial #68's from the LightGBM tuning, refitted here on the same features and races. The first group lists
+    settings both models have, side by side. Each of the other groups lists settings that only one model has.</p>
+  <table class="model-table compact settings-compare">
+    <thead><tr><th>Setting</th><th>Small transformer</th><th>LightGBM v3 w/ peaking</th></tr></thead>
+    {% for kind, title, rows in page.comparison_settings %}
+    <tbody class="group-{{ kind }}">
+      <tr class="group-row"><th colspan="3">{{ title }}</th></tr>
+      {% for label, tv, lv in rows %}
+      <tr><td>{% if kind == "lightgbm" %}<code>{{ label }}</code>{% else %}{{ label }}{% endif %}</td>
+        <td class="num">{{ tv if tv else "—" }}</td><td class="num">{{ lv if lv else "—" }}</td></tr>
+      {% endfor %}
+    </tbody>
+    {% endfor %}
+  </table>
+  </div>
+</section>
+
+<section class="model-card">
+  <h2>Test results</h2>
+  <p class="muted">The transformer against LightGBM v3 w/ peaking's latest run (the same races, split and
+    "before the race" features) and the simple orderings. Placement accuracy: the share of test athletes whose predicted
+    place is their actual place. Winner: races whose predicted winner won. Podium: the share of predicted top-3 places
+    that went to an athlete who made the top 3, in races of 4 or more. Whole race: races with every place right.</p>
+  <div class="grid-wrap">
+  <table class="model-table">
+    <thead><tr><th>Model</th><th class="num">Placement accuracy</th><th class="num">Winner</th><th class="num">Podium</th>
+      <th class="num">Whole race</th><th class="num">Place RMSE</th><th class="num">Place MAE</th><th class="num">Validation</th></tr></thead>
+    <tbody>
+      <tr><td>Small transformer</td><td class="num strong">{{ pct(t.placement_accuracy, 2) }}</td><td class="num">{{ pct(t.winner_accuracy) }}</td>
+        <td class="num">{{ pct(t.classification.podium.precision) }}</td><td class="num">{{ pct(t.order_accuracy) }}</td>
+        {{ place_error_cells(t) }}<td class="num">{{ pct(t.valid_accuracy, 2) }}</td></tr>
+      {% if g %}<tr><td>LightGBM v3 w/ peaking</td><td class="num">{{ pct(g.placement_accuracy, 2) }}</td><td class="num">{{ pct(g.winner_accuracy) }}</td>
+        <td class="num">{{ pct(g.classification.podium.precision) }}</td><td class="num">{{ pct(g.order_accuracy) }}</td>
+        {{ place_error_cells(g) }}<td class="num">{{ pct(g.valid_accuracy, 2) }}</td></tr>{% endif %}
+    </tbody>
+    <tbody class="baselines">
+      <tr><td>Baseline: random order</td><td class="num">{{ pct(b.random.placement_accuracy, 2) }}</td><td></td>
+        <td class="num">{{ pct(b.random.classification.podium.precision) if b.random.classification else "—" }}</td><td></td>{{ place_error_cells(b.random) }}<td></td></tr>
+      <tr><td>Baseline: personal best before the race</td><td class="num">{{ pct(b.personal_best.placement_accuracy, 2) }}</td>
+        <td class="num">{{ pct(b.personal_best.winner_accuracy) }}</td><td class="num">{{ pct(b.personal_best.classification.podium.precision) }}</td>
+        <td class="num">{{ pct(b.personal_best.order_accuracy) }}</td>{{ place_error_cells(b.personal_best) }}<td></td></tr>
+      {% if b.glicko %}<tr><td>Baseline: Glicko rating before the race</td><td class="num">{{ pct(b.glicko.placement_accuracy, 2) }}</td>
+        <td class="num">{{ pct(b.glicko.winner_accuracy) }}</td><td class="num">{{ pct(b.glicko.classification.podium.precision) }}</td>
+        <td class="num">{{ pct(b.glicko.order_accuracy) }}</td>{{ place_error_cells(b.glicko) }}<td></td></tr>{% endif %}
+    </tbody>
+  </table>
+  </div>
+
+  <h3>Placement accuracy by number of athletes in the race</h3>
+  <div class="grid-wrap">
+  <table class="model-table">
+    <thead><tr><th>Model</th>{% for label in page.field_sizes %}<th class="num">{{ label }}</th>{% endfor %}</tr></thead>
+    <tbody>
+      <tr><td>Small transformer</td>{% for label in page.field_sizes %}<td class="num strong">{{ pct(t.by_field_size[label]) }}</td>{% endfor %}</tr>
+      {% if g %}<tr><td>LightGBM v3 w/ peaking</td>{% for label in page.field_sizes %}<td class="num">{{ pct(g.by_field_size[label]) }}</td>{% endfor %}</tr>{% endif %}
+      <tr class="baseline-row"><td>Baseline: personal best</td>{% for label in page.field_sizes %}<td class="num">{{ pct(b.personal_best.by_field_size[label]) }}</td>{% endfor %}</tr>
+      {% if b.glicko %}<tr class="baseline-row"><td>Baseline: Glicko rating</td>{% for label in page.field_sizes %}<td class="num">{{ pct(b.glicko.by_field_size[label]) }}</td>{% endfor %}</tr>{% endif %}
+    </tbody>
+  </table>
+  </div>
+
+  <h3>Winner accuracy by number of athletes in the race</h3>
+  <p class="muted">The share of test races of each size whose predicted winner won; guessing gets 1 in the number of athletes.</p>
+  <div class="grid-wrap">
+  <table class="model-table">
+    <thead><tr><th>Model</th>{% for label in page.winner_field_sizes %}<th class="num">{{ label }}</th>{% endfor %}</tr></thead>
+    <tbody>
+      <tr><td>Small transformer</td>{% for label in page.winner_field_sizes %}<td class="num strong">{{ pct(t.winner_by_field_size[label]) }}</td>{% endfor %}</tr>
+      {% if g and g.winner_by_field_size %}<tr><td>LightGBM v3 w/ peaking</td>{% for label in page.winner_field_sizes %}<td class="num">{{ pct(g.winner_by_field_size[label]) }}</td>{% endfor %}</tr>{% endif %}
+      {% if b.personal_best.winner_by_field_size %}<tr class="baseline-row"><td>Baseline: personal best</td>{% for label in page.winner_field_sizes %}<td class="num">{{ pct(b.personal_best.winner_by_field_size[label]) }}</td>{% endfor %}</tr>{% endif %}
+      {% if b.glicko and b.glicko.winner_by_field_size %}<tr class="baseline-row"><td>Baseline: Glicko rating</td>{% for label in page.winner_field_sizes %}<td class="num">{{ pct(b.glicko.winner_by_field_size[label]) }}</td>{% endfor %}</tr>{% endif %}
+      <tr class="baseline-row"><td>Test races</td>{% for label in page.winner_field_sizes %}<td class="num">{{ "{:,}".format(t.races_by_field_size[label]) }}</td>{% endfor %}</tr>
+    </tbody>
+  </table>
+  </div>
+
+  {% if d.championships %}
+  <h3>Placement accuracy at championships</h3>
+  <p class="muted">Test races whose <code>competition</code> is NC, OG, WC or OT, and every other race. The Olympic Games,
+    World Championships and Olympic Trials had few races in 2024–2025, so their figures rest on about 100 athletes each.</p>
+  <div class="grid-wrap">
+  <table class="model-table">
+    {{ championship_head() }}
+    <tbody>
+      <tr><td>Small transformer</td>{% for code, name in page.championships %}<td class="num strong">{{ pct(t.by_championship[code]) }}</td>{% endfor %}</tr>
+      {% if g %}<tr><td>LightGBM v3 w/ peaking</td>{% for code, name in page.championships %}<td class="num">{{ pct(g.by_championship[code]) }}</td>{% endfor %}</tr>{% endif %}
+      {{ championship_baselines() }}
+    </tbody>
+  </table>
+  </div>
+  {% endif %}
+
+  <h3>Winner and podium: ROC-AUC, precision and recall</h3>
+  <p class="muted">Winning and making the podium (top 3, races of 4 or more) as yes/no predictions: the athlete placed 1st
+    (1st–3rd). ROC-AUC: of every pair of a winner (podium finisher) and another athlete in the same race, the share where
+    the model scored the winner higher.</p>
+  <div class="grid-wrap">
+  <table class="model-table">
+    <thead>
+      <tr><th rowspan="2">Model</th><th class="num group" colspan="4">Win</th><th class="num group" colspan="4">Podium (top 3)</th></tr>
+      <tr>{% for _ in range(2) %}<th class="num">ROC-AUC</th><th class="num">Precision</th><th class="num">Recall</th><th class="num">F1</th>{% endfor %}</tr>
+    </thead>
+    <tbody>
+      <tr><td>Small transformer</td>{{ classification_cells(t.classification, true) }}</tr>
+      {% if g %}<tr><td>LightGBM v3 w/ peaking</td>{{ classification_cells(g.classification) }}</tr>{% endif %}
+    </tbody>
+  </table>
+  </div>
+</section>
+
+{% if page.meets %}
+{# small_transformer_test.py's MEETS: every recorded race of each, the transformer against LightGBM v3 w/ peaking. #}
+<section class="model-card" id="meets">
+  <h2>Selected championships</h2>
+  <p class="muted">Every recorded race of these championships, all in the test races, the transformer against LightGBM v3
+    w/ peaking (a refit of its latest run). Places right: athletes whose predicted place in their race was their actual
+    place. Winners: races whose predicted winner won. Podium: predicted top-3 places that went to a top-3 finisher, in races
+    of 4 or more. Only athletes in <code>rankingdata</code> count, and places are among them, so a heat can have fewer
+    athletes than it did. Each meet has a few dozen to about 130 athletes, so a single race moves these figures by points.</p>
+  <div class="grid-wrap">
+  <table class="model-table">
+    <thead>
+      <tr><th rowspan="2">Championship</th><th class="num" rowspan="2">Races</th><th class="num" rowspan="2">Athletes</th>
+        <th class="num group" colspan="2">Places right</th><th class="num group" colspan="2">Winners</th>
+        <th class="num group" colspan="2">Podium</th></tr>
+      <tr>{% for _ in range(3) %}<th class="num">Transformer</th><th class="num">LightGBM</th>{% endfor %}</tr>
+    </thead>
+    <tbody>
+      {% for m in page.meets %}{% set s = m.total %}
+      <tr><td><a href="#meet-{{ loop.index }}">{{ m.label }}</a></td><td class="num">{{ s.races }}</td><td class="num">{{ s.athletes }}</td>
+        {% for key, n in (("places", s.athletes), ("winners", s.races), ("podium", 3 * s.contested)) %}
+        {% set tv, lv = s.transformer[key], s.lightgbm[key] %}
+        <td class="num{{ ' strong' if tv > lv }}">{{ pct(tv / n) if n else "—" }}</td>
+        <td class="num{{ ' strong' if lv > tv }}">{{ pct(lv / n) if n else "—" }}</td>
+        {% endfor %}</tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+
+  {% for m in page.meets %}
+  <h3 id="meet-{{ loop.index }}">{{ m.label }}, {{ m.venue }}</h3>
+  <div class="grid-wrap">
+  <table class="model-table compact">
+    <thead><tr><th>Round</th><th class="num">Races</th><th class="num">Athletes</th>
+      <th class="num">Places right: transformer</th><th class="num">LightGBM</th>
+      <th class="num">Winners: transformer</th><th class="num">LightGBM</th></tr></thead>
+    <tbody>
+      {% for stage, s in m.stages %}
+      <tr><td>{{ stage }}</td><td class="num">{{ s.races }}</td><td class="num">{{ s.athletes }}</td>
+        <td class="num{{ ' strong' if s.transformer.places > s.lightgbm.places }}">{{ s.transformer.places }}</td>
+        <td class="num{{ ' strong' if s.lightgbm.places > s.transformer.places }}">{{ s.lightgbm.places }}</td>
+        <td class="num">{{ s.transformer.winners }} of {{ s.races }}</td><td class="num">{{ s.lightgbm.winners }} of {{ s.races }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% for f in m.finals %}
+  <h4>{{ f.round }}, {{ f.date }}</h4>
+  <div class="grid-wrap">
+  <table class="model-table compact finals">
+    <thead><tr><th class="num">Place</th><th>Athlete</th><th class="num">Time</th>
+      <th class="num" title="The transformer's predicted place">Transformer</th><th class="num" title="LightGBM v3 w/ peaking's predicted place">LightGBM</th></tr></thead>
+    <tbody>
+      {% for a in f.athletes %}
+      <tr{% if a.place <= 3 %} class="medal"{% endif %}><td class="num">{{ a.place }}</td>
+        <td>{{ a.name }}{% if a.country %} <span class="muted">({{ a.country }})</span>{% endif %}</td>
+        <td class="num">{{ "%.2f"|format(a.time) }}</td>
+        <td class="num{{ ' strong' if a.transformer == a.place }}">{{ a.transformer }}</td>
+        <td class="num{{ ' strong' if a.lightgbm == a.place }}">{{ a.lightgbm }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  <p class="muted small">Places right in this final: transformer {{ f.transformer_right }} of {{ f.athletes|length }},
+    LightGBM {{ f.lightgbm_right }} of {{ f.athletes|length }}.</p>
+  {% endfor %}
+  {% endfor %}
+</section>
+{% endif %}
+
+{% if page.finals %}
+{{ finals_card(page.finals, "score") }}
+{% endif %}
+
+<section class="model-card">
+  <h2>Feature selection</h2>
+  <p class="muted">The {{ results.candidates|length }} candidates (LightGBM v3 w/ peaking's features) ranked by their mutual
+    information (information gain) with the relative time, on {{ "{:,}".format(page.search.mi_rows) }} training rows, each
+    against the race's mean as the model sees it. Optuna chose how many of the top-ranked to use; the model used the
+    {{ info.params.n_features }} marked.</p>
+  <div class="grid-wrap">
+  <table class="model-table compact">
+    <thead><tr><th class="num">Rank</th><th>Feature</th><th class="num">Mutual information</th><th>Used</th></tr></thead>
+    <tbody>
+      {% for rank, feature, value, width, used in page.mi %}
+      <tr{% if not used %} class="baseline-row"{% endif %}><td class="num">{{ rank }}</td><td><code>{{ feature }}</code></td>
+        <td class="num bar-cell"><span class="bar" style="width: {{ '%.1f'|format(width) }}%"></span><span class="bar-value">{{ "%.4f"|format(value) }}</span></td>
+        <td>{{ "yes" if used else "" }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+
+  <h3>Best validation accuracy by number of features</h3>
+  <p class="muted">The best finished trial with each number of top-ranked features, on the 2023 validation races (a number
+    no trial tried is left out).</p>
+  <div class="grid-wrap">
+  <table class="model-table compact">
+    <thead><tr><th class="num">Features</th><th class="num">Best validation accuracy</th></tr></thead>
+    <tbody>
+      {% for k, value, width, best in page.by_k %}
+      <tr><td class="num">{{ k }}</td><td class="num bar-cell{{ ' strong' if best }}"><span class="bar" style="width: {{ '%.1f'|format(width) }}%"></span><span class="bar-value">{{ pct(value, 2) }}</span></td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</section>
+
+{% elif model in tunings %}
+{# The LightGBM and CatBoost tuning (lightgbm_tuning.py, catboost_tuning.py): Optuna studies per approach and
+   boosting type (LightGBM) or grow policy (CatBoost), chosen on validation placement accuracy, the chosen settings
+   scored on the test races; and for CatBoost, every combination of its tree-building choices first. #}
+{% set sr = page.search %}
+{% set catboost = model == "catboost_tuning" %}
+<section class="model-card">
+  <h2>The search</h2>
+  {% if catboost %}
+  <p class="muted">Two parts, for each approach (RMSE regression and YetiRank learning to rank). First, every combination
+    of grow policy, boosting type, bootstrap type and score function that CatBoost {{ results.versions.catboost }} allows
+    on the CPU is fitted with the current tree settings (<code>app/model_results.py</code>'s: depth 6, CatBoost's defaults
+    otherwise; each bootstrap type at its default strength). Ordered boosting and monotone constraints only work with
+    SymmetricTree; <code>NewtonCosine</code> and <code>NewtonL2</code> only on a GPU; and <code>nan_mode=Forbidden</code>
+    fails, since most features have missing values. Then each grow policy is its own Optuna study (each has settings of
+    its own), searching the tree settings with the four choices alongside: up to
+    {% for b in page.study_labels %}{{ sr.trials[b] }} trials for {{ b }}{{ ", " if not loop.last }}{% endfor %}, within
+    {% for approach, limits in sr.timeout|dictsort %}{% for b in page.study_labels %}{{ limits[b] // 60 }}{{ "/" if not loop.last }}{% endfor %} min for {{ approach }}{{ " and " if not loop.last }}{% endfor %}.
+    Each study starts from the current settings, then {{ sr.startup_trials }} random trials, then Optuna's TPE sampler.
+    Every fit uses the current learning rate ({{ sr.learning_rate }}) and adds trees until the validation races haven't
+    improved for {{ sr.early_stop }} (at most {{ "{:,}".format(sr.max_trees) }}). Monotone constraints go the way each
+    feature goes with the time on the training races: "times" makes slower personal and season bests, moving averages and
+    time-corrected results predict a slower time (a lower ranking score); "times + rating" also makes a higher Glicko
+    rating and sub-10 rates predict a faster one. The test races aren't used to choose: each fit's test accuracy is
+    recorded only to compare.
+    Optuna {{ results.versions.optuna }}{% if results.seconds %}; the whole run took {{ "%.0f"|format(results.seconds / 60) }} min{% endif %}.</p>
+  {% else %}
+  <p class="muted">Each trial fits LightGBM on the training races with one set of settings and is scored on the
+    validation races' placement accuracy, which Optuna maximises. Every boosting type is its own study for each
+    approach (regression and learning to rank), so dart and random forests get a full search rather than being dropped
+    early: up to {% for b in page.study_labels %}{{ sr.trials[b] }} trials for {{ b }}{{ ", " if not loop.last }}{% endfor %}
+    (and at most {% for b in page.study_labels %}{{ sr.timeout[b] // 60 }} min for {{ b }}{{ ", " if not loop.last }}{% endfor %}).
+    Each study starts from the current settings (<code>app/model_results.py</code>'s), then {{ sr.startup_trials }} random
+    trials, then Optuna's TPE sampler. gbdt uses the current learning rate ({{ sr.learning_rate }}); gbdt and rf add trees
+    until the validation races haven't improved for {{ sr.early_stop }} (at most {{ "{:,}".format(sr.max_trees) }}). dart
+    can't stop early, since dropping trees changes the earlier ones' outputs, so its number of trees and learning rate are
+    searched. The test races aren't used to choose: each trial's test accuracy is recorded only for the plot below.
+    Optuna {{ results.versions.optuna }}{% if results.seconds %}; the whole run took {{ "%.0f"|format(results.seconds / 60) }} min{% endif %}.</p>
+  {% endif %}
+  <div class="grid-wrap">
+  <table class="model-table compact">
+    <thead><tr><th>Setting</th><th>Range</th><th>Scale</th><th>Trials with it</th></tr></thead>
+    <tbody>
+      {% for name, range, scale, which in sr.space %}
+      <tr><td><code>{{ name }}</code></td><td>{{ range }}</td><td>{{ scale }}</td><td>{{ which }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</section>
+
+<section class="model-card">
+  <h2>Test results</h2>
+  <p class="muted">The current settings against the trial with the best validation accuracy, on the test races. Placement
+    accuracy: the share of test athletes whose predicted place in their race is their actual place. Winner: races whose
+    predicted winner won. Whole race: races with every place right. RMSE and MAE: error of the predicted times, in
+    seconds. With hundreds of trials chosen on one validation year, the best validation accuracy is flattered; the test
+    accuracy is the fair comparison.</p>
+  <div class="grid-wrap">
+  <table class="model-table">
+    <thead><tr><th>Approach</th><th>Settings</th><th class="num">Validation accuracy</th><th class="num">Placement accuracy</th>
+      <th class="num">Winner</th><th class="num">Whole race</th><th class="num">RMSE (s)</th><th class="num">MAE (s)</th>
+      <th class="num">Trees</th><th class="num">Training</th></tr></thead>
+    <tbody>
+      {% for a in page.approaches %}
+      {% for label, r in (("Current", a.current), ("Tuned (" ~ a.best.study ~ " #" ~ a.best.number ~ ")", a.best)) %}
+      <tr><td>{{ a.label }}</td><td>{{ label }}</td><td class="num">{{ pct(r.valid_accuracy, 2) }}</td>
+        <td class="num strong">{{ pct(r.placement_accuracy, 2) }}</td><td class="num">{{ pct(r.winner_accuracy) }}</td>
+        <td class="num">{{ pct(r.order_accuracy) }}</td><td class="num">{{ secs(r.rmse) }}</td><td class="num">{{ secs(r.mae) }}</td>
+        <td class="num">{{ "{:,}".format(r.trees) }}</td><td class="num">{{ "%.0f"|format(r.fit_seconds) }} s</td></tr>
+      {% endfor %}
+      {% endfor %}
+    </tbody>
+    <tbody class="baselines">
+      <tr><td colspan="3">Baseline: random order</td><td class="num">{{ pct(b.random.placement_accuracy, 2) }}</td><td colspan="6"></td></tr>
+      <tr><td colspan="3">Baseline: order by personal best before the race</td><td class="num">{{ pct(b.personal_best.placement_accuracy, 2) }}</td>
+        <td class="num">{{ pct(b.personal_best.winner_accuracy) }}</td><td class="num">{{ pct(b.personal_best.classification.podium.precision) if b.personal_best.classification else "—" }}</td><td class="num">{{ pct(b.personal_best.order_accuracy) }}</td><td colspan="4"></td></tr>
+      {% if b.glicko %}<tr><td colspan="3">Baseline: order by Glicko rating before the race</td><td class="num">{{ pct(b.glicko.placement_accuracy, 2) }}</td>
+        <td class="num">{{ pct(b.glicko.winner_accuracy) }}</td><td class="num">{{ pct(b.glicko.order_accuracy) }}</td><td colspan="4"></td></tr>{% endif %}
+    </tbody>
+  </table>
+  </div>
+
+  <h3>Placement accuracy by number of athletes and at championships</h3>
+  <div class="grid-wrap">
+  <table class="model-table">
+    <thead><tr><th>Model</th>{% for label in page.field_sizes %}<th class="num">{{ label }}</th>{% endfor %}
+      {% for code, name in page.championships %}<th class="num" title="{{ name }}">{{ code }}</th>{% endfor %}</tr></thead>
+    <tbody>
+      {% for a in page.approaches %}{% for label, r in (("current", a.current), ("tuned", a.best)) %}
+      <tr><td>{{ a.key|capitalize }}, {{ label }}</td>{% for l in page.field_sizes %}<td class="num">{{ pct(r.by_field_size[l]) }}</td>{% endfor %}
+        {% for code, name in page.championships %}<td class="num">{{ pct(r.by_championship[code]) }}</td>{% endfor %}</tr>
+      {% endfor %}{% endfor %}
+    </tbody>
+  </table>
+  </div>
+
+  <h3>Winner and podium</h3>
+  <p class="muted">As on the Gradient boosting tab: the predicted winner is the athlete placed 1st, the predicted podium
+    the top 3 (races of 4 or more). ROC-AUC is within races.</p>
+  <div class="grid-wrap">
+  <table class="model-table">
+    <thead>
+      <tr><th rowspan="2">Model</th><th class="num group" colspan="4">Win</th><th class="num group" colspan="4">Podium (top 3)</th></tr>
+      <tr>{% for _ in range(2) %}<th class="num">ROC-AUC</th><th class="num">Precision</th><th class="num">Recall</th><th class="num">F1</th>{% endfor %}</tr>
+    </thead>
+    <tbody>
+      {% for a in page.approaches %}{% for label, r in (("current", a.current), ("tuned", a.best)) %}
+      <tr><td>{{ a.key|capitalize }}, {{ label }}</td>{{ classification_cells(r.classification, true) }}</tr>
+      {% endfor %}{% endfor %}
+    </tbody>
+  </table>
+  </div>
+</section>
+
+{% if catboost %}
+<section class="model-card">
+  <h2>Combinations</h2>
+  <p class="muted">Every combination CatBoost allows, each with the current tree settings, so the choices are compared on
+    their own. The first table averages the fits that made each choice (boosting type over the SymmetricTree fits only,
+    as Ordered needs it); bold, the choice with the best mean test accuracy. With a single fit each, differences of a
+    few tenths of a point are within what one validation or test year moves by.</p>
+  {% for a in page.approaches %}
+  {% set g = a.grid %}
+  <h3>{{ a.label }} (<code>{{ a.objective }}</code>)</h3>
+  <div class="grid-wrap">
+  <table class="model-table compact">
+    <thead><tr><th>Setting</th><th>Choice</th><th class="num">Fits</th><th class="num">Mean validation</th>
+      <th class="num">Mean test</th><th class="num">Mean training</th></tr></thead>
+    <tbody>
+      {% for c in g.choices %}{% for cell in c.cells %}
+      <tr><td>{% if loop.first %}<code>{{ c.setting }}</code>{% if c.symmetric_only %} <span class="muted">(SymmetricTree)</span>{% endif %}{% endif %}</td>
+        <td>{{ cell.value }}</td><td class="num">{{ cell.fits }}</td><td class="num">{{ pct(cell.valid, 2) }}</td>
+        <td class="num{% if cell.top %} strong{% endif %}">{{ pct(cell.test, 2) }}</td><td class="num">{{ "%.0f"|format(cell.seconds) }} s</td></tr>
+      {% endfor %}{% endfor %}
+    </tbody>
+  </table>
+  </div>
+  <details class="grid-details">
+    <summary>All {{ g.rows|length }} fits, best test accuracy first</summary>
+    <div class="grid-wrap">
+    <table class="model-table compact">
+      <thead><tr>{% for s in g.settings %}<th><code>{{ s }}</code></th>{% endfor %}<th class="num">Validation</th>
+        <th class="num">Test</th><th class="num">Winner</th>{% if a.key == "regression" %}<th class="num">RMSE (s)</th>{% endif %}
+        <th class="num">Trees</th><th class="num">Training</th></tr></thead>
+      <tbody>
+        {% for row in g.rows %}
+        <tr>{% for s in g.settings %}<td>{{ row.params[s] }}</td>{% endfor %}
+          <td class="num{% if row.best_valid %} strong{% endif %}">{{ pct(row.valid_accuracy, 2) }}</td>
+          <td class="num{% if row.best_test %} strong{% endif %}">{{ pct(row.placement_accuracy, 2) }}</td>
+          <td class="num">{{ pct(row.winner_accuracy) }}</td>{% if a.key == "regression" %}<td class="num">{{ secs(row.rmse) }}</td>{% endif %}
+          <td class="num">{{ "{:,}".format(row.trees) }}</td><td class="num">{{ "%.0f"|format(row.fit_seconds) }} s</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    </div>
+  </details>
+  {% endfor %}
+</section>
+{% endif %}
+
+<section class="model-card">
+  <h2>Alternatives</h2>
+  <p class="muted">For each choice, the {{ "search's " if catboost }}trials that made it ({% if catboost %}across the three
+    grow-policy studies; boosting type and monotone constraints among the SymmetricTree trials only, the others always
+    being Plain and unconstrained{% else %}across all three studies; rf always bags; monotone constraints among the
+    trials without linear trees only, since LightGBM doesn't keep the constraints with them{% endif %}), their median
+    validation accuracy, and the one with the best validation accuracy, scored on the test races. Bold: the choice with the
+    best test accuracy, per approach and setting.</p>
+  {% for a in page.approaches %}
+  <h3>{{ a.label }} (<code>{{ a.objective }}</code>)</h3>
+  <div class="grid-wrap">
+  <table class="model-table">
+    <thead><tr><th>Setting</th><th>Choice</th><th class="num">Trials</th><th class="num">Median validation</th>
+      <th class="num">Best validation</th><th class="num">Its test accuracy</th><th class="num">Winner</th><th class="num">Trees</th>
+      <th>Best trial</th></tr></thead>
+    <tbody>
+      {% for group in a.alternatives %}
+      {% set top = group.top %}
+      {% for alt in group.rows %}
+      <tr><td>{{ group.label if loop.first }}</td><td>{{ alt.value_text }}</td><td class="num">{{ alt.trials }}</td>
+        {% if alt.model %}
+        <td class="num">{{ pct(alt.median_valid, 2) }}</td><td class="num">{{ pct(alt.model.valid_accuracy, 2) }}</td>
+        <td class="num{% if alt.model.placement_accuracy == top %} strong{% endif %}">{{ pct(alt.model.placement_accuracy, 2) }}</td>
+        <td class="num">{{ pct(alt.model.winner_accuracy) }}</td><td class="num">{{ "{:,}".format(alt.model.trees) }}</td>
+        <td>{{ alt.model.study }} #{{ alt.model.number }}</td>
+        {% else %}<td colspan="6" class="muted">No finished trials</td>{% endif %}</tr>
+      {% endfor %}
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% endfor %}
+</section>
+
+<section class="model-card">
+  <h2>Settings</h2>
+  {% if catboost %}
+  <p class="muted">The current settings (the values CatBoost used, its defaults included) and the best trial's for each
+    approach. A dash: a setting that choice doesn't have (<code>min_data_in_leaf</code> only works with Depthwise and
+    Lossguide, <code>max_leaves</code> with Lossguide, the subsample with MVS and Bernoulli).</p>
+  {% else %}
+  <p class="muted">The current settings and the best trial's for each approach. 0 is the bottom of a log-scaled range
+    (LightGBM's default); a dash, a setting that choice doesn't have.</p>
+  {% endif %}
+  <div class="grid-wrap">
+  <table class="model-table compact">
+    <thead><tr><th>Setting</th>{% for c in page.setting_columns %}<th class="num">{{ c }}</th>{% endfor %}</tr></thead>
+    <tbody>
+      {% for name, values in page.settings %}
+      <tr><td><code>{{ name }}</code></td>{% for v in values %}<td class="num">{{ v }}</td>{% endfor %}</tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</section>
+
+<section class="model-card">
+  <h2>Studies</h2>
+  {% for a in page.approaches %}
+  <h3>{{ a.label }}</h3>
+  <div class="grid-wrap">
+  <table class="model-table compact">
+    <thead><tr><th>{{ page.study_header }}</th><th class="num">Finished trials</th><th class="num">Failed</th><th class="num">Time</th>
+      <th class="num">Best validation</th></tr></thead>
+    <tbody>
+      {% for s in a.studies %}
+      <tr><td>{{ s.label }}</td><td class="num">{{ s.n_complete }}</td><td class="num">{{ s.n_failed }}</td>
+        <td class="num">{{ "%.0f"|format(s.seconds / 60) }} min</td><td class="num">{{ pct(s.best, 2) }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% for s in a.studies if s.errors %}<p class="muted">{{ s.label }} failures: {{ s.errors|join("; ") }}</p>{% endfor %}
+
+  <h4>Top {{ a.top|length }} trials by validation accuracy</h4>
+  <div class="grid-wrap">
+  <table class="model-table compact">
+    <thead><tr><th>Trial</th><th class="num">Validation</th><th class="num">Test</th><th class="num">Trees</th>
+      <th class="num">Time</th><th>Settings</th></tr></thead>
+    <tbody>
+      {% for t in a.top %}
+      <tr><td>{{ t.study }} #{{ t.number }}</td><td class="num">{{ pct(t.valid_accuracy, 2) }}</td>
+        <td class="num">{{ pct(t.test_accuracy, 2) }}</td><td class="num">{{ "{:,}".format(t.trees) }}</td>
+        <td class="num">{{ "%.0f"|format(t.seconds) }} s</td>
+        <td class="small">{% for k, v in t.params.items() %}{{ k }} {{ page.setting_text(v) }}{{ ", " if not loop.last }}{% endfor %}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+
+  {% set p = a.scatter %}
+  <h4>Validation against test accuracy, every trial</h4>
+  <p class="muted">Each dot is a finished trial. If the validation gains were real, the dots would rise to the right;
+    a flat cloud means the search is mostly fitting the validation year's noise. Ringed: the best trial; square: the
+    current settings.{% if p.edges %} {{ p.edges }} trials far below the rest are drawn at the edges.{% endif %} Hover for
+    the numbers.</p>
+  <figure class="tuning-plot">
+    <figcaption><span class="cal-legend">{% for b, label in page.study_labels.items() %}<span class="key"><span class="swatch t-{{ b }}"></span>{{ label }}</span>{% endfor %}</span></figcaption>
+    <svg viewBox="0 0 {{ p.width }} {{ p.height }}" role="img" aria-label="{{ a.label }}: validation against test placement accuracy for every trial">
+      {% for tx, t in p.x_ticks %}<line class="grid" x1="{{ tx }}" x2="{{ tx }}" y1="{{ p.top }}" y2="{{ p.bottom }}"></line>
+        <text class="tick" x="{{ tx }}" y="{{ p.bottom + 14 }}" text-anchor="middle">{{ "%.1f"|format(t * 100) }}</text>{% endfor %}
+      {% for ty, t in p.y_ticks %}<line class="grid" x1="{{ p.left }}" x2="{{ p.right }}" y1="{{ ty }}" y2="{{ ty }}"></line>
+        <text class="tick" x="{{ p.left - 6 }}" y="{{ ty + 4 }}" text-anchor="end">{{ "%.1f"|format(t * 100) }}</text>{% endfor %}
+      <text class="tick" x="{{ (p.left + p.right) / 2 }}" y="{{ p.height - 4 }}" text-anchor="middle">Validation placement accuracy (%)</text>
+      <text class="tick" transform="translate(12 {{ (p.top + p.bottom) / 2 }}) rotate(-90)" text-anchor="middle">Test placement accuracy (%)</text>
+      {% for d in p.points %}<circle class="dot t-{{ d.study }}{% if d.edge %} edge{% endif %}" cx="{{ d.x }}" cy="{{ d.y }}" r="3.5"><title>{{ d.study }} #{{ d.number }}: validation {{ pct(d.valid, 2) }}, test {{ pct(d.test, 2) }}</title></circle>{% endfor %}
+      <rect class="current" x="{{ p.current.x - 5 }}" y="{{ p.current.y - 5 }}" width="10" height="10"><title>Current settings</title></rect>
+      <circle class="best" cx="{{ p.best.x }}" cy="{{ p.best.y }}" r="8"><title>Best trial</title></circle>
+    </svg>
+  </figure>
+  {% endfor %}
+</section>
+
+<section class="model-card">
+  <h2>Which settings matter</h2>
+  <p class="muted">Optuna's fANOVA importance, per study: the share (%) of the variation in validation accuracy across its
+    trials that each setting explains, over the settings every trial in the study has (so not {% if catboost %}the
+    subsample or <code>bagging_temperature</code>, which only some bootstrap types have{% else %}<code>bagging_fraction</code>,
+    GOSS's rates or <code>linear_lambda</code>, which only some have{% endif %}). It's about the searched range: a setting can matter
+    a lot and still score low if every value tried was about as good.</p>
+  {% for a in page.approaches %}
+  <h3>{{ a.label }}</h3>
+  <div class="grid-wrap">
+  <table class="model-table importance">
+    <thead><tr><th>Setting</th>{% for s in a.importance_studies %}<th class="num">{{ s }}</th>{% endfor %}</tr></thead>
+    <tbody>
+      {% for name, cells in a.importance %}
+      <tr><td><code>{{ name }}</code></td>{% for value, width in cells %}
+        <td class="num bar-cell"><span class="bar" style="width: {{ '%.1f'|format(width) }}%"></span><span class="bar-value">{{ "%.1f"|format(value) if value is not none else "—" }}</span></td>{% endfor %}</tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% endfor %}
+</section>
+
+{% elif model == "bart" %}
+{# BART (bart_model.py): a sum of LightGBM dart #68's trees, pruned and refitted by MCMC, each test race simulated
+   over the posterior. Laid out as the Bayesian hierarchical tabs. #}
+{% set s = page.scores %}
+{% set sm = page.sampler %}
+{% set tr = page.trees %}
+{% set ref = page.reference %}
+{% set pr_ = results.priors %}
+{% set name = "BART" %}
+<section class="model-card" id="bart">
+  <h2>BART Results</h2>
+  <p class="muted">Bayesian Additive Regression Trees: each athlete's time is a sum of {{ tr.trees }} small trees plus
+    Normal noise, and every part of it (the trees' shapes, their leaf values and the noise) has a prior and is sampled
+    by MCMC. The trees are LightGBM v3's reference model, {{ results.source }} (lambdarank, dart boosting,
+    {{ results.params.num_iterations }} trees of up to {{ results.params.num_leaves }} leaves, without v3's added
+    features), refitted with its exact settings. {% if s.fixed_trees %}Each BART tree keeps its LightGBM tree's shape exactly;
+    only the leaf values and σ are sampled{% else %}Each BART tree is a pruned subtree of its LightGBM tree, so it can only
+    use LightGBM's splits{% endif %}. LightGBM's leaf values (ranking scores) aren't used, and BART fits its own in seconds.</p>
+  <dl class="model-spec">
+    <dt>Likelihood</dt>
+    <dd><code>time = g(x; T₁, M₁) + … + g(x; T<sub>{{ tr.trees }}</sub>, M<sub>{{ tr.trees }}</sub>) + ε</code>,
+      <code>ε ~ Normal(0, σ²)</code>. g(x; T, M) is the value M of the leaf of tree T that the athlete's features x fall in.</dd>
+    <dt>Tree shapes</dt>
+    {% if s.fixed_trees %}
+    <dd>Fixed to LightGBM's: {{ "{:,}".format(tr.lightgbm_leaves) }} leaves in all ({{ "%.1f"|format(tr.lightgbm_leaves_per_tree) }}
+      a tree). Sampling the shapes too (pruning LightGBM's splits, with BART's prior α (1 + d)<sup>−β</sup> on a node
+      splitting) left the chains on different prunings that never mixed, so their expected times didn't converge.</dd>
+    {% else %}
+    <dd>A node at depth d splits with probability <code>α (1 + d)<sup>−β</sup></code>, α = {{ pr_.alpha }}, β = {{ pr_.beta }}
+      (BART's defaults), which keeps the trees small. A node splits only where its LightGBM tree does, and a LightGBM leaf
+      never splits. LightGBM's trees have {{ "{:,}".format(tr.lightgbm_leaves) }} leaves in all
+      ({{ "%.1f"|format(tr.lightgbm_leaves_per_tree) }} a tree); the posterior keeps {{ "{:,.0f}".format(tr.bart_leaves) }}
+      ({{ "%.1f"|format(tr.bart_leaves_per_tree) }} a tree).</dd>
+    {% endif %}
+    <dt>Leaf values</dt>
+    <dd><code>M ~ Normal(0, σ<sub>μ</sub>²)</code>, σ<sub>μ</sub> = 0.5 / (k √{{ tr.trees }}) with k = {{ pr_.k }}, on times
+      scaled to −0.5 … 0.5 (the training times span {{ "%.2f"|format(tr.time_min) }} to
+      {{ "%.2f"|format(tr.time_min + tr.time_span) }} s): {{ "%.4f"|format(tr.sigma_mu) }} s a leaf, so the sum of the trees
+      is Normal with an SD of a quarter of that span.</dd>
+    <dt>Noise</dt>
+    <dd><code>σ² ~ ν λ / χ²<sub>ν</sub></code>, ν = {{ pr_.nu|int }}, λ set so a linear fit's residual SD
+      ({{ "%.3f"|format(tr.sigma_hat) }} s) is the {{ (pr_.q * 100)|round|int }}th percentile: the trees are expected to do better.</dd>
+    <dt>Sampling</dt>
+    {% if s.fixed_trees %}
+    <dd>Two-block Gibbs. With the shapes fixed the model is a Bayesian linear regression on every leaf's indicator, so
+      given σ² all {{ "{:,}".format(tr.lightgbm_leaves) }} leaf values are jointly Normal and are drawn at once, exactly
+      (through one eigendecomposition of the leaves' cross-counts); then σ² is drawn from its conditional. Each chain
+      starts σ² at a random multiple of the linear fit's.</dd>
+    {% else %}
+    <dd>Bayesian backfitting: each tree in turn is fitted to what the other trees leave over. Its shape takes a
+      Metropolis–Hastings step (grow a leaf back by its LightGBM split, or prune a split whose children are both leaves;
+      {{ pct(sm.acceptance) }} of the {{ "{:,}".format(sm.grow_tried + sm.prune_tried) }} steps accepted), then its leaf values
+      are drawn from their Normal conditional. σ² is drawn after every sweep. Each chain starts from the full LightGBM trees.</dd>
+    {% endif %}
+  </dl>
+  <p class="muted">Sampling: {{ s.chains }} chains, run in parallel, of {{ "{:,}".format(s.tune) }} burn-in and
+    {{ "{:,}".format(s.draws) }} kept sweeps, so {{ "{:,}".format(s.simulations) }} posterior draws of about
+    {{ "{:,}".format(s.parameters) }} parameters (the leaf values and σ). The fit used {{ "{:,}".format(s.train_rows) }}
+    results by {{ "{:,}".format(s.train_athletes) }} athletes in {{ "{:,}".format(s.train_races) }} races.</p>
+  <p class="muted"><strong>Monte Carlo simulation over the posterior:</strong> for each posterior draw, every test race is
+    run once. Each athlete's time is that draw's sum of trees plus Normal noise with its σ, and the race is ordered by
+    time. Across the {{ "{:,}".format(s.simulations) }} runs, that gives every athlete's chance of winning, of a podium place
+    and of finishing ahead of each rival. The predicted order is by expected time (the posterior mean of the sum of trees).</p>
+
+  <h3>Test results</h3>
+  <p class="muted">Placement accuracy: the share of test athletes whose predicted place is their actual place. Winner:
+    races whose predicted winner won. Podium: the share of predicted top-3 places that went to an athlete who made the top
+    3, in races of 4 or more. Whole race: races with every place right. RMSE and MAE: the error of the expected times, in
+    seconds.</p>
+  <div class="grid-wrap">
+  <table class="model-table">
+    <thead><tr><th>Model</th><th class="num">Placement accuracy</th><th class="num">Winner</th><th class="num">Podium</th>
+      <th class="num">Whole race</th><th class="num">Pairs right</th><th class="num">RMSE (s)</th><th class="num">MAE (s)</th>
+      <th class="num">Parameters</th><th class="num">Sampling</th></tr></thead>
+    <tbody>
+      <tr><td>{{ name }}</td><td class="num strong">{{ pct(s.placement_accuracy, 2) }}</td><td class="num">{{ pct(s.winner_accuracy) }}</td>
+        <td class="num">{{ pct(s.classification.podium.precision) }}</td>
+        <td class="num">{{ pct(s.order_accuracy) }}</td><td class="num">{{ pct(s.pair_accuracy) }}</td>
+        <td class="num">{{ secs(s.rmse) }}</td><td class="num">{{ secs(s.mae) }}</td>
+        <td class="num">{{ "{:,}".format(s.parameters) }}</td><td class="num">{{ "%.0f"|format(s.fit_seconds / 60) }} min</td></tr>
+    </tbody>
+    <tbody class="baselines">
+      <tr><td title="The same trees with LightGBM's own leaf values, ordered by its ranking score">LightGBM dart #68 (the trees' source)</td>
+        <td class="num">{{ pct(ref.placement_accuracy, 2) }}</td><td class="num">{{ pct(ref.winner_accuracy) }}</td>
+        <td class="num">{{ pct(ref.classification.podium.precision) }}</td><td class="num">{{ pct(ref.order_accuracy) }}</td><td colspan="6"></td></tr>
+      <tr><td title="Ordered by personal best before the race">Baseline: order by personal best</td><td class="num">{{ pct(b.personal_best.placement_accuracy, 2) }}</td>
+        <td class="num">{{ pct(b.personal_best.winner_accuracy) }}</td><td class="num">{{ pct(b.personal_best.classification.podium.precision) }}</td>
+        <td class="num">{{ pct(b.personal_best.order_accuracy) }}</td><td colspan="5"></td></tr>
+      {% if b.glicko %}<tr><td title="Ordered by the Glicko rating taken into the race">Baseline: order by Glicko rating</td><td class="num">{{ pct(b.glicko.placement_accuracy, 2) }}</td>
+        <td class="num">{{ pct(b.glicko.winner_accuracy) }}</td><td class="num">{{ pct(b.glicko.classification.podium.precision) }}</td>
+        <td class="num">{{ pct(b.glicko.order_accuracy) }}</td><td colspan="5"></td></tr>{% endif %}
+      <tr><td>Baseline: random order</td><td class="num">{{ pct(b.random.placement_accuracy, 2) }}</td><td></td>
+        <td class="num">{{ pct(b.random.classification.podium.precision) }}</td><td colspan="6"></td></tr>
+      <tr><td>Baseline: every time the training mean</td><td colspan="5"></td><td class="num">{{ secs(b.mean_time.rmse) }}</td>
+        <td class="num">{{ secs(b.mean_time.mae) }}</td><td colspan="2"></td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <h3>Head to head</h3>
+  <p class="muted">Every pair of test athletes in the same race where one finished ahead of the other
+    ({{ "{:,}".format(s.test_pairs) }} pairs, pooled). The probability that one finishes ahead is the share of simulated
+    runs in which they did, with one 50/50 run added so it's never exactly 0 or 1. Pairs right: the share the expected
+    times put in the right order. Log-loss: the mean of −log P(the athlete who finished ahead does). Brier score: the mean
+    of (1 − that probability)². Brier skill score: 1 − Brier ÷ 0.25, the Brier score of guessing 50%.</p>
+  <div class="grid-wrap">
+  <table class="model-table compact">
+    <thead><tr><th>Model</th><th class="num">Pairs right</th><th class="num">Log-loss</th><th class="num">Brier</th>
+      <th class="num">Brier skill score</th></tr></thead>
+    <tbody>
+      <tr><td>{{ name }}</td><td class="num">{{ pct(s.pair_accuracy) }}</td><td class="num">{{ secs(s.pair_log_loss, 4) }}</td>
+        <td class="num strong">{{ secs(s.pair_brier, 4) }}</td><td class="num strong">{{ secs(s.pair_brier_skill) }}</td></tr>
+    </tbody>
+    <tbody class="baselines">
+      <tr><td>Baseline: 50% for every pair</td><td class="num">50.0%</td><td class="num">0.6931</td><td class="num">0.2500</td>
+        <td class="num">0.000</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <h3>Placement accuracy by number of athletes in the race</h3>
+  {{ field_size_table(name, s) }}
+
+  <h3>Placement accuracy at championships</h3>
+  <div class="grid-wrap">
+  <table class="model-table">
+    {{ championship_head() }}
+    <tbody>
+      <tr><td>{{ name }}</td>{% for code, cname in page.championships %}<td class="num">{{ pct(s.by_championship[code]) }}</td>{% endfor %}</tr>
+      {{ championship_baselines() }}
+    </tbody>
+  </table>
+  </div>
+</section>
+
+{{ probability_card(page.probabilities, s.winner_accuracy,
+   ", the share of the " ~ "{:,}".format(s.simulations) ~ " simulated runs of their race in which they won or made the top 3. One run with every athlete equally likely is added, so no probability is exactly 0 or 1") }}
+
+{% if page.finals %}
+{{ finals_card(page.finals) }}
+{% endif %}
+
+{{ ppc_card(page.checks, s.cutoff, "posterior draws are used, with the noise but no race effect (BART has none)") }}
+
+<section class="model-card" id="posterior">
+  <h2>Convergence and the posterior</h2>
+  <p class="muted">R-hat compares the chains with each other; 1.00 means they agree, and above 1.01 is a warning.
+    Effective sample size (ESS): how many independent draws the correlated MCMC draws are worth. The trees' leaf values
+    move with their shapes, so they're checked through what they add up to: the expected times of a random set of test
+    results. Values that call for a look (R-hat above 1.01) are highlighted.</p>
+  <div class="grid-wrap">
+  <table class="model-table compact">
+    <thead><tr><th>Chains</th><th class="num">Burn-in / kept sweeps per chain</th><th class="num">Max R-hat</th>
+      <th class="num">Min bulk ESS</th><th class="num">Grow steps accepted</th><th class="num">Prune steps accepted</th></tr></thead>
+    <tbody>
+      <tr><td>{{ s.chains }}</td><td class="num">{{ "{:,}".format(s.tune) }} / {{ "{:,}".format(s.draws) }}</td>
+        <td class="num{% if sm.max_r_hat > 1.01 %} flag{% endif %}">{{ "%.3f"|format(sm.max_r_hat) }}</td>
+        <td class="num">{{ "{:,.0f}".format(sm.min_ess_bulk) }}</td>
+        <td class="num">{% if sm.grow_tried %}{{ pct(sm.grow_accepted / sm.grow_tried) }} of {{ "{:,}".format(sm.grow_tried) }}{% else %}— (shapes fixed){% endif %}</td>
+        <td class="num">{% if sm.prune_tried %}{{ pct(sm.prune_accepted / sm.prune_tried) }} of {{ "{:,}".format(sm.prune_tried) }}{% else %}— (shapes fixed){% endif %}</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <div class="grid-wrap">
+  <table class="model-table compact">
+    <thead><tr><th>Parameter</th><th class="num">Mean</th><th class="num">SD</th><th class="num">94% interval</th>
+      <th class="num">R-hat</th><th class="num">Bulk ESS</th><th class="num">Tail ESS</th></tr></thead>
+    <tbody>
+      {% for c in page.parameters %}
+      <tr><td>{{ c.text }}</td><td class="num">{{ "%.4f"|format(c.mean) if c.mean < 100 else "{:,.0f}".format(c.mean) }}</td>
+        <td class="num">{{ "%.4f"|format(c.sd) if c.mean < 100 else "{:,.1f}".format(c.sd) }}</td>
+        <td class="num">{% if c.mean < 100 %}{{ "%.4f"|format(c.lo) }} to {{ "%.4f"|format(c.hi) }}{% else %}{{ "{:,.0f}".format(c.lo) }} to {{ "{:,.0f}".format(c.hi) }}{% endif %}</td>
+        <td class="num{% if c.r_hat > 1.01 %} flag{% endif %}">{{ "%.3f"|format(c.r_hat) }}</td>
+        <td class="num">{{ "{:,.0f}".format(c.ess_bulk) }}</td><td class="num">{{ "{:,.0f}".format(c.ess_tail) }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  <div class="grid-wrap">
+  <table class="model-table compact">
+    <thead><tr><th>Effects</th><th class="num">Count</th><th class="num">Max R-hat</th><th class="num">R-hat over 1.01</th>
+      <th class="num">Min bulk ESS</th></tr></thead>
+    <tbody>
+      {% for e in page.effects %}
+      <tr><td>{{ e.label }}</td><td class="num">{{ "{:,}".format(e.count) }}</td>
+        <td class="num{% if e.max_r_hat > 1.01 %} flag{% endif %}">{{ "%.3f"|format(e.max_r_hat) }}</td>
+        <td class="num">{{ pct(e.share_r_hat_over_1_01, 2) }}</td><td class="num">{{ "{:,.0f}".format(e.min_ess_bulk) }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+
+  <h3>Permutation importance</h3>
+  <p class="muted">Percentage points of placement accuracy lost when one feature is shuffled among the test athletes
+    (each row sent down the trees again with the shuffled value; hover for the spread over the shuffles).</p>
+  <div class="grid-wrap">
+  <table class="model-table importance">
+    <thead><tr><th>Feature</th><th class="num">Accuracy lost</th></tr></thead>
+    <tbody>
+      {% for feature, cells in page.permutation %}{% set value, width = cells[0] %}
+      <tr><td><code>{{ feature }}</code></td>
+        <td class="num bar-cell" title="± {{ '%.2f'|format(page.permutation_std[feature]) }} points over the shuffles">
+          <span class="bar" style="width: {{ '%.1f'|format(width) }}%"></span><span class="bar-value">{{ "%.2f"|format(value) }}</span></td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</section>
+
+{% elif model in bayesian %}
+{# The Bayesian hierarchical model: each athlete's time a Student-t, each test race simulated over the posterior.
+   v2 has only some of the inputs (page.selection), and the parts of the model the rest fed are left out. #}
+{% set s = page.scores %}
+{% set sm = page.sampler %}
+{% set name = m.label %}
+{% set f = results.features %}
+{% set home, rounds, coast = "Home" in f, "RoundStage" in f, "CoastHistory" in f %}
+<section class="model-card" id="bayesian">
+  <h2>{{ "Bayesian hierarchical model" if model == "bayesian" else m.label }}</h2>
+  <p class="muted">Each athlete's time in a race is drawn from a Student-t distribution. Its heavy tails allow for
+    the odd slow race (a stumble, an injury, a jog through a heat) without it pulling the rest of the fit off. Every part
+    of the model has a prior. PyMC builds the model and {% if model == "bayesian" %}NumPyro's NUTS sampler{% else %}nutpie's NUTS
+    sampler{% endif %} draws from the posterior by MCMC.</p>
+  {% if page.selection %}
+  {% set sel = page.selection %}
+  <h3>Inputs</h3>
+  {% if sel.replaced %}
+  <p class="muted">Version 2's inputs (its run {{ sel.base_run }}), with
+    {% for f in sel.replaced %}<code>{{ f }}</code>{% endfor %} (the mean of the last 3 races of the season) replaced by
+    {% for f in sel.added %}<code>{{ f }}</code>{% endfor %}: the mean time-corrected time of every earlier race of the
+    season, restarting each season and empty in its first race. It comes from earlier races only, so it's the same in
+    both feature sets, and goes in as the moving average did: its season average in the ability prior
+    (β ~ Normal(0, 0.2)) and the race's difference from it (β ~ Normal(0, 0.1)).</p>
+  {% elif sel.added %}
+  <p class="muted">Version 2's inputs (its run {{ sel.base_run }}), with the cumulative performance and placement
+    averages added as covariates. Each is split, as every covariate is, into its season average (in the ability prior,
+    β ~ Normal(0, 0.2)) and the race's difference from it (β ~ Normal(0, 0.1)).</p>
+  {{ cumulative_list() }}
+  {% endif %}
+  <p class="muted">{% if sel.added %}Version 2 kept{% else %}Only{% endif %} the inputs whose permutation importance in
+    the first version's latest run (run {{ sel.source_run }}) was at least {{ sel.min_importance }} percentage points of
+    placement accuracy{% if not sel.added %} are kept{% endif %}: {{ sel.kept_count }} of
+    {{ sel.rows|length - (sel.added or [])|length }}. With an input out, the parts of the model only it fed go too{% if not home %};
+    without <code>Home</code>, there are no home effects{% endif %}{% if not rounds %}; without <code>RoundStage</code>,
+    no coasting{% endif %}{% if "SlowRaces" not in f %}; without <code>SlowRaces</code>, ν depends on races run
+    only{% endif %}{% if "Consistency" not in f %}; without <code>Consistency</code>, σ is the same for every
+    athlete{% endif %}.</p>
+  <div class="grid-wrap">
+  <table class="model-table compact">
+    <thead><tr><th>Input</th><th class="num">Accuracy lost in the first version</th><th>In this version</th></tr></thead>
+    <tbody>
+      {% for feature, value, status in sel.rows %}
+      <tr><td><code>{{ feature }}</code></td><td class="num">{{ "%.2f"|format(value) if value is number else "—" }}</td>
+        <td>{{ status }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% endif %}
+  <dl class="model-spec">
+    <dt>Likelihood</dt>
+    <dd><code>time ~ StudentT(ν, μ, σ)</code></dd>
+    <dt>Degrees of freedom</dt>
+    {% if "SlowRaces" in f %}
+    <dd><code>ν = 1 + exp(ν₀ + ν<sub>slow</sub> · slow races + ν<sub>races</sub> · races run)</code>. Slow races: the
+      athlete's earlier races more than {{ "%.2f"|format(results.slow_margin) }} s slower (time-corrected) than their
+      best before them. Fewer degrees of freedom mean heavier tails, so a slow race is more likely.</dd>
+    {% elif "RacesRun" in f %}
+    <dd><code>ν = 1 + exp(ν₀ + ν<sub>races</sub> · races run)</code>. Fewer degrees of freedom mean heavier tails, so
+      a slow race is more likely.</dd>
+    {% else %}
+    <dd><code>ν = 1 + exp(ν₀)</code>, the same for every athlete.</dd>
+    {% endif %}
+    <dt>Spread</dt>
+    {% if "Consistency" in f %}
+    <dd><code>σ = exp(σ₀ + σ<sub>c</sub> · consistency)</code>. Consistency: the SD of the athlete's last
+      {{ results.consistency_races }} time-corrected results.</dd>
+    {% else %}
+    <dd><code>σ = exp(σ₀)</code>, the same for every athlete.</dd>
+    {% endif %}
+    {% if s.train_seasons %}
+    <dt>Expected time</dt>
+    {% if home and rounds %}
+    <dd><code>μ = ability + β<sub>Δ</sub> · Δ(PB, SB, Glicko) + race conditions + home advantage × Δhome + coasting ×
+      Δround + β · Δcovariates</code>. Δ is the race's difference from the athlete's average over their training races in
+      that season.</dd>
+    {% else %}
+    <dd><code>μ = ability + β<sub>Δ</sub> · Δ(PB, SB, Glicko) + race conditions{% if home %} + home advantage ×
+      Δhome{% endif %}{% if rounds %} + coasting × Δround{% endif %} + β · Δcovariates</code>. Δ is the race's difference
+      from the athlete's average over their training races in that season.</dd>
+    {% endif %}
+    <dt>Ability</dt>
+    {% if home and rounds %}
+    <dd><code>ability = α + β<sub>avg</sub> · (the season's averages) + walk</code>, one per athlete and calendar year.
+      The averages are of their PB, SB (the time-corrected bests), Glicko rating, every covariate, and their shares of races
+      at home and in early rounds. The walk carries what those don't explain from season to season:
+    {% else %}
+    <dd><code>ability = α + β<sub>avg</sub> · (the season's averages) + walk</code>, one per athlete and calendar year.
+      The averages are of their PB, SB (the time-corrected bests), Glicko rating and every covariate{% if home %}, and
+      their share of races at home{% elif rounds %}, and their share of races in early rounds{% endif %}. The walk
+      carries what those don't explain from season to season:
+    {% endif %}
+      <code>walk<sub>first</sub> ~ Normal(0, τ)</code>, <code>walk ~ Normal(walk<sub>before</sub>, τ<sub>walk</sub> · √years)</code>,
+      with <code>τ ~ HalfNormal(0.2)</code> and <code>τ<sub>walk</sub> ~ HalfNormal(0.1)</code>.</dd>
+    <dt>Between and within</dt>
+    <dd>Every input that differs from athlete to athlete goes in twice: its season average, in the ability prior, and the
+      race's difference from that average, in μ. With the input in once, its coefficient and the abilities explain the
+      same thing (a fast personal best or a fast ability make a fast athlete equally well), and the sampler has to move
+      every ability with the coefficient. Split, they can't trade off.</dd>
+    <dt>Forecasts</dt>
+    <dd>A test race's season has no fitted ability, and its averages aren't known beforehand. The race's own PB, SB,
+      rating and covariates, all from before it, stand in for them, so an athlete who has improved since training gets the
+      credit. The walk steps on from their last fitted season; a new athlete's starts from τ.{% if home or rounds %} Home, round and coasting are
+      taken against the athlete's latest season.{% endif %}</dd>
+    {% else %}
+    <dt>Expected time</dt>
+    <dd><code>μ = ability + race conditions + home advantage × home + coasting × round + β · covariates</code></dd>
+    <dt>Ability</dt>
+    <dd><code>ability ~ Normal(α + β · (PB, SB, Glicko), τ)</code>, <code>τ ~ HalfNormal(0.2)</code>, one per athlete.
+      PB and SB are the time-corrected bests. τ, in seconds, is how far athletes sit from what their bests and rating
+      say; a few tenths spans a race's field.</dd>
+    {% endif %}
+    <dt>Race conditions</dt>
+    <dd><code>conditions ~ Normal(γ · (wind, altitude), σ<sub>race</sub>)</code>, <code>σ<sub>race</sub> ~ HalfNormal(0.2)</code>,
+      one per race. This covers everything a race shares (track, weather, timing) beyond its wind and altitude.</dd>
+    {% if home %}
+    <dt>Home</dt>
+    <dd><code>home advantage ~ Normal(μ<sub>home</sub>, σ<sub>home</sub>)</code>, one per athlete, times
+      <code>home</code>: 1 when the race is in the athlete's country.</dd>
+    {% endif %}
+    {% if rounds %}
+    <dt>Coasting</dt>
+    {% if coast %}
+    <dd><code>(κ₀ + κ₁ · coasting so far) × round</code>. Coasting so far: the athlete's mean time over their best in
+      earlier heats, quarterfinals and semifinals, less the same in their earlier finals. Round: heat 1, quarterfinal ⅔,
+      semifinal ⅓, final 0.</dd>
+    {% else %}
+    <dd><code>κ₀ × round</code>. Round: heat 1, quarterfinal ⅔, semifinal ⅓, final 0.</dd>
+    {% endif %}
+    {% endif %}
+    <dt>Covariates</dt>
+    {% if page.covariates|length == 7 %}
+    <dd><code>β · (days since last race, age, age², moving average, placement average, previous placement, seasonal
+      sub-10 rate, races run)</code>. The moving average and sub-10 rate are the time-corrected ones. Every covariate is
+      standardised on the training races, so β is in seconds per SD. A missing value is set to the mean, with a "was
+      missing" column.</dd>
+    {% else %}
+    <dd><code>β · ({{ page.covariates|join(", ") }})</code>.{% if "seasonal sub-10 rate" in page.covariates and "moving average" in page.covariates %}
+      The moving average and sub-10 rate are the time-corrected ones.{% elif "moving average" in page.covariates %} The
+      moving average is the time-corrected one.{% elif "seasonal sub-10 rate" in page.covariates %} The sub-10 rate is the
+      time-corrected one.{% endif %} Every covariate is standardised on the training races, so β is in seconds per SD. A
+      missing value is set to the mean, with a "was missing" column.</dd>
+    {% endif %}
+  </dl>
+  <p class="muted">{% if model != "bayesian" and s.walk == "partial" %}The walk is sampled partially non-centred: each
+    season's ability is weighted between centred and non-centred by how much its races say about it against the walk's
+    prior ({{ "{:,}".format(s.centred_seasons) }} of {{ "{:,}".format(s.train_seasons) }} athlete-seasons weighted half
+    or more toward centred). The effects of races with {{ s.centred_field }} or more athletes are sampled centred, the
+    rest{% if home %} and the home effects{% endif %} non-centred (an effect is its SD times a standard normal z).
+    {% elif s.train_seasons %}The abilities in the {{ "{:,}".format(s.centred_seasons) }} of
+    {{ "{:,}".format(s.train_seasons) }} athlete-seasons with {{ s.centred_races }} or more training races are sampled
+    centred (their races pin each one down); the rest as the walk's step, and the home and race effects, non-centred (an
+    effect is its SD times a standard normal z), which samples better where the data say little.{% else %}The athlete and race effects are non-centred (an effect is its SD times a standard normal z),
+    which NUTS samples far better.{% endif %} Sampling{% if model != "bayesian" and s.sampler %} ({{ s.sampler }}{% if s.backend %} on {{ s.backend|upper }}{% endif %}){% endif %}: {{ s.chains }} chains, run in parallel, of {{ "{:,}".format(s.tune) }} tuning and
+    {{ "{:,}".format(s.draws) }} kept draws{% if s.max_tree_depth %} (trajectories capped at tree depth
+    {{ s.max_tree_depth }}, {{ "{:,}".format(2 ** s.max_tree_depth - 1) }} steps){% endif %}, so {{ "{:,}".format(s.simulations) }} posterior draws of
+    {{ "{:,}".format(s.parameters) }} parameters. The fit used {{ "{:,}".format(s.train_rows) }} results by
+    {{ "{:,}".format(s.train_athletes) }} athletes in {{ "{:,}".format(s.train_races) }} races.{% if page.posterior_file %}
+    The posterior is saved as <code>posteriors/{{ page.posterior_file.name }}</code>
+    ({{ "{:,.0f}".format(page.posterior_file.bytes / 1e6) }} MB; <code>az.from_netcdf</code>).{% endif %}</p>
+  <p class="muted"><strong>Monte Carlo simulation over the posterior:</strong> for each posterior draw, every test race is
+    run once. Each athlete's time is drawn from their Student-t, and the race is ordered by time. Each athlete's walk takes a new
+    step per season.{% if home %} An athlete not seen in training ({{ pct(1 - s.test_rows_known_athlete) }} of test results) has no home
+    effect of their own, and each test race gets a new race effect.{% else %} An athlete not seen in training
+    ({{ pct(1 - s.test_rows_known_athlete) }} of test results) starts their walk from τ, and each test race gets a new
+    race effect.{% endif %} Across the {{ "{:,}".format(s.simulations) }} runs, that gives
+    every athlete's chance of winning, of a podium place and of finishing ahead of each rival. The predicted order is by
+    expected time (the posterior mean of μ).</p>
+
+  <h3>Test results</h3>
+  <p class="muted">Placement accuracy: the share of test athletes whose predicted place is their actual place. Winner:
+    races whose predicted winner won. Whole race: races with every place right. RMSE and MAE: the error of the expected
+    times, in seconds; the race's own effect isn't known beforehand, so it's left at 0.</p>
+  <div class="grid-wrap">
+  <table class="model-table">
+    <thead><tr><th>Model</th><th class="num">Placement accuracy</th><th class="num">Winner</th><th class="num">Whole race</th>
+      <th class="num">Pairs right</th><th class="num">RMSE (s)</th><th class="num">MAE (s)</th><th class="num">Parameters</th>
+      <th class="num">Sampling</th></tr></thead>
+    <tbody>
+      <tr><td>{{ name }}</td><td class="num strong">{{ pct(s.placement_accuracy, 2) }}</td><td class="num">{{ pct(s.winner_accuracy) }}</td>
+        <td class="num">{{ pct(s.order_accuracy) }}</td><td class="num">{{ pct(s.pair_accuracy) }}</td>
+        <td class="num">{{ secs(s.rmse) }}</td><td class="num">{{ secs(s.mae) }}</td>
+        <td class="num">{{ "{:,}".format(s.parameters) }}</td><td class="num">{{ "%.0f"|format(s.fit_seconds / 60) }} min</td></tr>
+    </tbody>
+    <tbody class="baselines">
+      <tr><td title="Ordered by personal best before the race">Baseline: order by personal best</td><td class="num">{{ pct(b.personal_best.placement_accuracy, 2) }}</td>
+        <td class="num">{{ pct(b.personal_best.winner_accuracy) }}</td><td class="num">{{ pct(b.personal_best.order_accuracy) }}</td><td colspan="5"></td></tr>
+      {% if b.glicko %}<tr><td title="Ordered by the Glicko rating taken into the race">Baseline: order by Glicko rating</td><td class="num">{{ pct(b.glicko.placement_accuracy, 2) }}</td>
+        <td class="num">{{ pct(b.glicko.winner_accuracy) }}</td><td class="num">{{ pct(b.glicko.order_accuracy) }}</td><td colspan="5"></td></tr>{% endif %}
+      <tr><td>Baseline: random order</td><td class="num">{{ pct(b.random.placement_accuracy, 2) }}</td><td colspan="7"></td></tr>
+      <tr><td>Baseline: every time the training mean</td><td colspan="4"></td><td class="num">{{ secs(b.mean_time.rmse) }}</td>
+        <td class="num">{{ secs(b.mean_time.mae) }}</td><td colspan="2"></td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <h3>Head to head</h3>
+  <p class="muted">Every pair of test athletes in the same race where one finished ahead of the other
+    ({{ "{:,}".format(s.test_pairs) }} pairs, pooled). The probability that one finishes ahead is the share of simulated
+    runs in which they did, with one 50/50 run added so it's never exactly 0 or 1. Pairs right: the share the expected
+    times put in the right order. Log-loss: the mean of −log P(the athlete who finished ahead does). Brier score: the mean
+    of (1 − that probability)². Brier skill score: 1 − Brier ÷ 0.25, the Brier score of guessing 50%.</p>
+  <div class="grid-wrap">
+  <table class="model-table compact">
+    <thead><tr><th>Model</th><th class="num">Pairs right</th><th class="num">Log-loss</th><th class="num">Brier</th>
+      <th class="num">Brier skill score</th></tr></thead>
+    <tbody>
+      <tr><td>{{ name }}</td><td class="num">{{ pct(s.pair_accuracy) }}</td><td class="num">{{ secs(s.pair_log_loss, 4) }}</td>
+        <td class="num strong">{{ secs(s.pair_brier, 4) }}</td><td class="num strong">{{ secs(s.pair_brier_skill) }}</td></tr>
+    </tbody>
+    <tbody class="baselines">
+      <tr><td>Baseline: 50% for every pair</td><td class="num">50.0%</td><td class="num">0.6931</td><td class="num">0.2500</td>
+        <td class="num">0.000</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <h3>Placement accuracy by number of athletes in the race</h3>
+  {{ field_size_table(name, s) }}
+
+  <h3>Placement accuracy at championships</h3>
+  <div class="grid-wrap">
+  <table class="model-table">
+    {{ championship_head() }}
+    <tbody>
+      <tr><td>{{ name }}</td>{% for code, cname in page.championships %}<td class="num">{{ pct(s.by_championship[code]) }}</td>{% endfor %}</tr>
+      {{ championship_baselines() }}
+    </tbody>
+  </table>
+  </div>
+</section>
+
+{{ probability_card(page.probabilities, s.winner_accuracy,
+   ", the share of the " ~ "{:,}".format(s.simulations) ~ " simulated runs of their race in which they won or made the top 3. One run with every athlete equally likely is added, so no probability is exactly 0 or 1") }}
+
+{% if page.finals %}
+{{ finals_card(page.finals) }}
+{% endif %}
+
+{{ ppc_card(page.checks, s.cutoff, "posterior draws are used, each race with its own fitted effect") }}
+
+<section class="model-card" id="posterior">
+  <h2>Convergence and the posterior</h2>
+  <p class="muted">R-hat compares the chains with each other; 1.00 means they agree, and above 1.01 is a warning.
+    Effective sample size (ESS): how many independent draws the correlated MCMC draws are worth. Divergences: NUTS
+    trajectories that broke down, a sign of geometry the sampler can't explore. Values that call for a look (any
+    divergence, R-hat above 1.01) are highlighted.</p>
+  <div class="grid-wrap">
+  <table class="model-table compact">
+    <thead><tr><th>Chains</th><th class="num">Tuning / kept draws per chain</th><th class="num">Divergences</th>
+      <th class="num">Max R-hat</th><th class="num">Min bulk ESS</th><th class="num">Mean tree depth</th>
+      <th class="num">Mean step size</th><th class="num">Mean acceptance</th></tr></thead>
+    <tbody>
+      <tr><td>{{ s.chains }}</td><td class="num">{{ "{:,}".format(s.tune) }} / {{ "{:,}".format(s.draws) }}</td>
+        <td class="num{% if sm.divergences %} flag{% endif %}">{{ "{:,}".format(sm.divergences) }}</td>
+        <td class="num{% if sm.max_r_hat > 1.01 %} flag{% endif %}">{{ "%.3f"|format(sm.max_r_hat) }}</td>
+        <td class="num">{{ "{:,.0f}".format(sm.min_ess_bulk) }}</td><td class="num">{{ "%.1f"|format(sm.mean_tree_depth) if sm.mean_tree_depth is number else "—" }}</td>
+        <td class="num">{{ "%.4f"|format(sm.mean_step_size) if sm.mean_step_size is number else "—" }}</td>
+        <td class="num">{{ pct(sm.mean_acceptance) }}</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <div class="grid-wrap">
+  <table class="model-table compact">
+    <thead><tr><th>Effects</th><th class="num">Count</th><th class="num">Max R-hat</th><th class="num">R-hat over 1.01</th>
+      <th class="num">Min bulk ESS</th></tr></thead>
+    <tbody>
+      {% for label, e in page.effects %}
+      <tr><td>{{ label }}</td><td class="num">{{ "{:,}".format(e.count) }}</td>
+        <td class="num{% if e.max_r_hat > 1.01 %} flag{% endif %}">{{ "%.3f"|format(e.max_r_hat) }}</td>
+        <td class="num">{{ pct(e.share_r_hat_over_1_01, 2) }}</td><td class="num">{{ "{:,.0f}".format(e.min_ess_bulk) }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+
+  <h3>Effects on the expected time</h3>
+  <p class="muted">The posterior mean (dot) and 94% highest-density interval (line) of each part's effect on the expected
+    time, in seconds: below 0 is faster. Ability and covariates are per SD of the input; wind is per m/s and altitude
+    per km.{% if page.level_forest %} A season's averages set the ability's prior: how fast an athlete with that
+    average is. The race-to-race effects are a race's difference from the season's average: a personal best that
+    has improved since{% if home %}, a home race for an athlete who usually races away{% endif %}.{% endif %} Hover for the numbers.</p>
+  {% if page.level_forest %}
+  <h4>The season's averages (the ability prior)</h4>
+  {{ forest_plot(page.level_forest, "Posterior means and 94% intervals of the ability prior's coefficients") }}
+  <h4>Race to race</h4>
+  {% endif %}
+  {{ forest_plot(page.forest, "Posterior means and 94% intervals of the effects on the expected time") }}
+
+  <h3>Every population-level parameter</h3>
+  <p class="muted">An athlete at the mean of every input has ν = {{ "%.1f"|format(page.typical_nu) }} degrees of freedom
+    and σ = {{ "%.3f"|format(page.typical_sigma) }} s. The athlete and race effects themselves (one per athlete or race)
+    are summarised in the convergence table above.</p>
+  <div class="grid-wrap">
+  <table class="model-table compact">
+    <thead><tr><th>Part</th><th>Parameter</th><th class="num">Mean</th><th class="num">SD</th><th class="num">94% interval</th>
+      <th class="num">R-hat</th><th class="num">Bulk ESS</th><th class="num">Tail ESS</th></tr></thead>
+    <tbody>
+      {% for c in page.coefficients %}
+      <tr><td>{{ c.part if loop.first or c.part != page.coefficients[loop.index0 - 1].part else "" }}</td><td>{{ c.text }}</td>
+        <td class="num">{{ "%+.4f"|format(c.mean) }}</td><td class="num">{{ "%.4f"|format(c.sd) }}</td>
+        <td class="num">{{ "%+.4f"|format(c.lo) }} to {{ "%+.4f"|format(c.hi) }}</td>
+        <td class="num{% if c.r_hat > 1.01 %} flag{% endif %}">{{ "%.3f"|format(c.r_hat) }}</td>
+        <td class="num">{{ "{:,.0f}".format(c.ess_bulk) }}</td><td class="num">{{ "{:,.0f}".format(c.ess_tail) }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+
+  <h3>Permutation importance</h3>
+  <p class="muted">Percentage points of placement accuracy lost when one input is shuffled among the test athletes (hover
+    for the spread over the shuffles).{% if "SlowRaces" in f %} <code>SlowRaces</code> and <code>Consistency</code> only set the spread of an
+    athlete's times, not the expected time, so they can't change the predicted order. Their effect shows in the
+    probabilities and the checks instead.{% endif %}</p>
+  <div class="grid-wrap">
+  <table class="model-table importance">
+    <thead><tr><th>Input</th><th class="num">Accuracy lost</th></tr></thead>
+    <tbody>
+      {% for feature, cells in page.permutation %}{% set value, width = cells[0] %}
+      <tr><td><code>{{ feature }}</code></td>
+        <td class="num bar-cell" title="± {{ '%.2f'|format(page.permutation_std[feature]) }} points over the shuffles">
+          <span class="bar" style="width: {{ '%.1f'|format(width) }}%"></span><span class="bar-value">{{ "%.2f"|format(value) }}</span></td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</section>
+
+{% else %}
+{# The Bradley-Terry, Plackett-Luce and ridge models: one number per athlete, a weighted sum of their features. #}
+{% set s = page.scores %}
+{% set pl = kind == "plackett" %}
+{% set ridge = kind == "ridge" %}
+{% set name = m.label %}
+{% if model.endswith("_v3") or model == "ridge_v3_cumulative" %}
+<section class="model-card">
+  <h2>Added features</h2>
+  <p class="muted">The v2 model (its features and the five finals-only ones) with the Bayesian model's inputs from each
+    athlete's earlier races added. As with every feature here, they go into the athlete's strength (or predicted gap) as a
+    weighted sum, so the slow races and consistency can only make an athlete stronger or weaker, not their times more
+    or less spread out as in the Bayesian model:</p>
+  {{ v3_inputs_list() }}
+  {% if cumulative %}
+  <p class="muted">And the cumulative performance and placement averages (in this run, <code>PlacementAverage_Finals</code>
+    restarts each season too):</p>
+  {{ cumulative_list() }}
+  {% endif %}
+</section>
+{% elif cumulative %}
+<section class="model-card">
+  <h2>Added features</h2>
+  <p class="muted">The version 1 model (the same features as its own tab) with the cumulative performance and placement
+    averages added, before the race's conditions. As with every feature here, they go into the athlete's strength as a
+    weighted sum:</p>
+  {{ cumulative_list() }}
+</section>
+{% endif %}
+<section class="model-card" id="{{ model }}">
+  {% if ridge %}
+  <h2>Ridge regression against the field</h2>
+  <p class="muted">The model predicts each athlete's gap: their time less the mean time of everyone in the race. Its
+    inputs are differences too: each feature less its mean over the field, such as the athlete's Glicko rating less the
+    field's mean rating. What a race shares (the track, the weather, how fast the field is) drops out of both sides. The
+    weights minimise the squared error of the gaps plus an L2 penalty α; there's no intercept, since both sides average 0
+    in every race. An athlete without a value counts as level with the field, with a "was missing" column less the
+    field's mean, and every column is scaled by its SD. A race is ordered by predicted gap, smallest first. Each race is
+    then simulated {{ "{:,}".format(s.simulations) }} times, every athlete's predicted gap plus a residual drawn from the
+    training residuals (SD {{ secs(s.residual_sd) }} s), for win, podium and head-to-head chances.</p>
+  {% elif pl %}
+  <h2>Plackett–Luce model</h2>
+  <p class="muted">Each athlete gets a strength s, a weighted sum of their features. The model picks a race's finishing
+    order from the front: the winner is each athlete with probability e<sup>s</sup> over the field's total of
+    e<sup>s</sup>, second place is picked from those left in the same way, and so on. The weights maximise the
+    probability of the training races' actual orders (they minimise the log-loss per race, with an L2 penalty λ);
+    athletes sharing a place are each picked from everyone at that place or behind. Missing values are filled with the
+    training median plus a "was missing" column, and every column is standardised. For any two athletes it gives the
+    Bradley–Terry chance of one finishing ahead, logistic(s<sub>i</sub> − s<sub>j</sub>), but it learns from each race's
+    whole order. A race is ordered by strength.</p>
+  {% else %}
+  <h2>Bradley–Terry model (pairwise logistic regression)</h2>
+  <p class="muted">Each athlete gets a strength, a weighted sum of their features, and the chance that one athlete
+    finishes ahead of another is the logistic function of the difference in their strengths. The weights are a
+    logistic regression on the feature differences of every pair of athletes in the training races, fitted by
+    minimising log-loss with an L2 penalty; missing values are filled with the training median plus a "was missing"
+    column, and every column is standardised. A race is ordered by strength.</p>
+  {% endif %}
+
+  <h3>Test results</h3>
+  {% if ridge %}
+  <p class="muted">Placement accuracy: the share of test athletes whose predicted place is their actual place. Winner:
+    races whose predicted winner won. Whole race: races with every place right. RMSE and MAE: the error of the predicted
+    gaps to the race's average time, in seconds, over {{ "{:,}".format(s.test_races) }} test races. They leave out
+    whatever a race shares, so they're smaller than, and not comparable with, the error of a predicted time. R²: the
+    share of the gaps' variance predicted.</p>
+  <div class="grid-wrap">
+  <table class="model-table">
+    <thead><tr><th>Model</th><th class="num">Placement accuracy</th><th class="num">Winner</th><th class="num">Whole race</th>
+      <th class="num">RMSE (s)</th><th class="num">MAE (s)</th><th class="num">R²</th><th class="num">RMSE (training)</th>
+      <th class="num">α</th><th class="num">Training races</th><th class="num">Fit time</th></tr></thead>
+    <tbody>
+      <tr><td>Ridge regression</td><td class="num strong">{{ pct(s.placement_accuracy, 2) }}</td><td class="num">{{ pct(s.winner_accuracy) }}</td>
+        <td class="num">{{ pct(s.order_accuracy) }}</td><td class="num strong">{{ secs(s.rmse) }}</td><td class="num">{{ secs(s.mae) }}</td>
+        <td class="num">{{ "%.3f"|format(s.r2) }}</td><td class="num">{{ secs(s.train_rmse) }}</td>
+        <td class="num">{{ "{:g}".format(s.penalty) }}</td><td class="num">{{ "{:,}".format(s.train_races) }}</td><td class="num">{{ "%.1f"|format(s.fit_seconds) }} s</td></tr>
+    </tbody>
+    <tbody class="baselines">
+      <tr><td>Baseline: every gap 0 (the field's average)</td><td colspan="3"></td><td class="num">{{ secs(s.rmse_field_average) }}</td>
+        <td class="num">{{ secs(s.mae_field_average) }}</td><td class="num">0</td><td colspan="4"></td></tr>
+      <tr><td title="Ordered by personal best before the race">Baseline: order by personal best</td><td class="num">{{ pct(b.personal_best.placement_accuracy, 2) }}</td>
+        <td class="num">{{ pct(b.personal_best.winner_accuracy) }}</td><td class="num">{{ pct(b.personal_best.order_accuracy) }}</td><td colspan="7"></td></tr>
+      {% if b.glicko %}<tr><td title="Ordered by the Glicko rating taken into the race">Baseline: order by Glicko rating</td><td class="num">{{ pct(b.glicko.placement_accuracy, 2) }}</td>
+        <td class="num">{{ pct(b.glicko.winner_accuracy) }}</td><td class="num">{{ pct(b.glicko.order_accuracy) }}</td><td colspan="7"></td></tr>{% endif %}
+      <tr><td>Baseline: random order</td><td class="num">{{ pct(b.random.placement_accuracy, 2) }}</td><td colspan="9"></td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p class="muted">α was picked by the RMSE of the gaps on the 2023 races:
+    {% for c, loss in page.validation %}{% if c == page.chosen %}<strong>α = {{ "{:g}".format(c) }}: {{ "%.5f"|format(loss) }}</strong>{% else %}α = {{ "{:g}".format(c) }}: {{ "%.5f"|format(loss) }}{% endif %}{{ ", " if not loop.last }}{% endfor %}.</p>
+  {% elif pl %}
+  <p class="muted">Race log-loss: −log P(the race's actual finishing order), averaged over the
+    {{ "{:,}".format(s.test_races) }} test races; with every athlete equally strong, it's log(n!) for a race of n.
+    Pseudo-R²: the share of that uniform log-loss the features remove (McFadden). Head-to-head scores are in the next
+    table.</p>
+  <div class="grid-wrap">
+  <table class="model-table">
+    <thead><tr><th>Model</th><th class="num">Placement accuracy</th><th class="num">Winner</th><th class="num">Whole race</th>
+      <th class="num">Race log-loss</th>
+      <th class="num">Race log-loss (training)</th><th class="num">Pseudo-R²</th><th class="num">λ</th>
+      <th class="num">Training races</th><th class="num">Fit time</th></tr></thead>
+    <tbody>
+      <tr><td>Plackett–Luce</td><td class="num strong">{{ pct(s.placement_accuracy, 2) }}</td><td class="num">{{ pct(s.winner_accuracy) }}</td>
+        <td class="num">{{ pct(s.order_accuracy) }}</td><td class="num strong">{{ "%.4f"|format(s.log_loss) }}</td>
+        <td class="num">{{ "%.4f"|format(s.train_log_loss) }}</td><td class="num">{{ "%.3f"|format(s.pseudo_r2) }}</td>
+        <td class="num">{{ s.penalty }}</td><td class="num">{{ "{:,}".format(s.train_races) }}</td><td class="num">{{ "%.0f"|format(s.fit_seconds) }} s</td></tr>
+    </tbody>
+    <tbody class="baselines">
+      <tr><td>Baseline: every order as likely</td><td colspan="3"></td>
+        <td class="num">{{ "%.4f"|format(s.log_loss_uniform) }}</td><td></td><td class="num">0</td><td colspan="3"></td></tr>
+      <tr><td title="Ordered by personal best before the race">Baseline: order by personal best</td><td class="num">{{ pct(b.personal_best.placement_accuracy, 2) }}</td>
+        <td class="num">{{ pct(b.personal_best.winner_accuracy) }}</td><td class="num">{{ pct(b.personal_best.order_accuracy) }}</td><td colspan="6"></td></tr>
+      {% if b.glicko %}<tr><td title="Ordered by the Glicko rating taken into the race">Baseline: order by Glicko rating</td><td class="num">{{ pct(b.glicko.placement_accuracy, 2) }}</td>
+        <td class="num">{{ pct(b.glicko.winner_accuracy) }}</td><td class="num">{{ pct(b.glicko.order_accuracy) }}</td><td colspan="6"></td></tr>{% endif %}
+      <tr><td>Baseline: random order</td><td class="num">{{ pct(b.random.placement_accuracy, 2) }}</td><td colspan="8"></td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p class="muted">λ was picked by log-loss per race on the 2023 races:
+    {% for c, loss in page.validation %}{% if c == page.chosen %}<strong>λ = {{ c }}: {{ "%.4f"|format(loss) }}</strong>{% else %}λ = {{ c }}: {{ "%.4f"|format(loss) }}{% endif %}{{ ", " if not loop.last }}{% endfor %}.</p>
+  {% else %}
+  <p class="muted">Log-loss: the mean of −log P(the athlete who finished ahead does) over every pair of test athletes in
+    the same race where one finished ahead ({{ "{:,}".format(s.test_pairs) }} pairs); guessing 50% for every pair gives
+    ln 2 = 0.693. Pairs right: the share of those pairs it orders correctly, pooled over all the pairs (so a race of 8,
+    with 28 pairs, counts more than a race of 2).</p>
+  <div class="grid-wrap">
+  <table class="model-table">
+    <thead><tr><th>Model</th><th class="num">Placement accuracy</th><th class="num">Winner</th><th class="num">Whole race</th>
+      <th class="num">Pairs right</th><th class="num">Log-loss (test)</th><th class="num">Log-loss (training)</th>
+      <th class="num">C</th><th class="num">Training pairs</th><th class="num">Training</th></tr></thead>
+    <tbody>
+      <tr><td>Bradley–Terry</td><td class="num strong">{{ pct(s.placement_accuracy, 2) }}</td><td class="num">{{ pct(s.winner_accuracy) }}</td>
+        <td class="num">{{ pct(s.order_accuracy) }}</td><td class="num">{{ pct(s.pair_accuracy) }}</td>
+        <td class="num strong">{{ "%.4f"|format(s.log_loss) }}</td><td class="num">{{ "%.4f"|format(s.train_log_loss) }}</td>
+        <td class="num">{{ s.C }}</td><td class="num">{{ "{:,}".format(s.train_pairs) }}</td><td class="num">{{ "%.0f"|format(s.fit_seconds) }} s</td></tr>
+    </tbody>
+    <tbody class="baselines">
+      <tr><td>Baseline: 50% for every pair</td><td colspan="3"></td><td class="num">50.0%</td><td class="num">0.6931</td><td colspan="4"></td></tr>
+      <tr><td>Baseline: order by personal best before the race</td><td class="num">{{ pct(b.personal_best.placement_accuracy, 2) }}</td>
+        <td class="num">{{ pct(b.personal_best.winner_accuracy) }}</td><td class="num">{{ pct(b.personal_best.order_accuracy) }}</td><td colspan="6"></td></tr>
+      {% if b.glicko %}<tr><td>Baseline: order by Glicko rating before the race</td><td class="num">{{ pct(b.glicko.placement_accuracy, 2) }}</td>
+        <td class="num">{{ pct(b.glicko.winner_accuracy) }}</td><td class="num">{{ pct(b.glicko.order_accuracy) }}</td><td colspan="6"></td></tr>{% endif %}
+      <tr><td>Baseline: random order</td><td class="num">{{ pct(b.random.placement_accuracy, 2) }}</td><td colspan="8"></td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p class="muted">C (scikit-learn's inverse penalty: smaller is stronger) was picked by log-loss on the 2023 races:
+    {% for c, loss in page.validation %}{% if c == page.chosen %}<strong>C = {{ c }}: {{ "%.4f"|format(loss) }}</strong>{% else %}C = {{ c }}: {{ "%.4f"|format(loss) }}{% endif %}{{ ", " if not loop.last }}{% endfor %}.</p>
+  {% endif %}
+
+  <!-- Every pair of test athletes in a race where one finished ahead; P(i ahead of j) = logistic(s_i - s_j), or simulated. -->
+  <h3>Head to head</h3>
+  <p class="muted">Every pair of test athletes in the same race where one finished ahead of the other
+    ({{ "{:,}".format(s.test_pairs) }} pairs, pooled, so a race of 8 with 28 pairs counts more than a race of 2), with the
+    model's probability that one finishes ahead of the other{% if ridge %}: the share of the simulated runs in which they
+    did, with one 50/50 run added so it's never exactly 0 or 1{% else %}, logistic(strength<sub>i</sub> − strength<sub>j</sub>){% endif %}.
+    Pairs right: the share it puts in the right order. Log-loss: the mean of −log P(the athlete who finished ahead does).
+    Brier score: the mean of (1 − P(the athlete who finished ahead does))², the same whichever athlete of the pair is
+    asked about; lower is better. Brier skill score: 1 − Brier ÷ 0.25, the Brier score of guessing 50% for every pair,
+    which is also the base rate here (asked about a random athlete of each pair, half the answers are yes).</p>
+  <div class="grid-wrap">
+  <table class="model-table compact">
+    <thead><tr><th>Model</th><th class="num">Pairs right</th><th class="num">Log-loss</th><th class="num">Brier</th>
+      <th class="num">Brier skill score</th></tr></thead>
+    <tbody>
+      <tr><td>{{ name }}</td><td class="num">{{ pct(s.pair_accuracy) }}</td>
+        <td class="num">{{ secs(s.pair_log_loss if pl or ridge else s.log_loss, 4) }}</td>
+        <td class="num strong">{{ secs(s.pair_brier, 4) }}</td><td class="num strong">{{ secs(s.pair_brier_skill) }}</td></tr>
+    </tbody>
+    <tbody class="baselines">
+      <tr><td>Baseline: 50% for every pair</td><td class="num">50.0%</td><td class="num">0.6931</td><td class="num">0.2500</td>
+        <td class="num">0.000</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <h3>Placement accuracy by number of athletes in the race</h3>
+  {{ field_size_table(name, s) }}
+
+  <h3>Placement accuracy at championships</h3>
+  <div class="grid-wrap">
+  <table class="model-table">
+    {{ championship_head() }}
+    <tbody>
+      <tr><td>{{ name }}</td>{% for code, cname in page.championships %}<td class="num">{{ pct(s.by_championship[code]) }}</td>{% endfor %}</tr>
+      {{ championship_baselines() }}
+    </tbody>
+  </table>
+  </div>
+
+  {% if s.classification %}
+  <h3>Winner and podium: ROC-AUC, precision and recall</h3>
+  <p class="muted">Winning and making the podium (top 3) as yes/no predictions, by the model's predicted order; the podium
+    counts races of 4 or more athletes. Precision: the share of predicted winners (podium finishers) who were. Recall: the
+    share of actual ones it predicted. ROC-AUC: of every pair of a winner (podium finisher) and another athlete in the same
+    race, the share where the model put the winner ahead; 0.5 is guessing.</p>
+  <div class="grid-wrap">
+  <table class="model-table">
+    <thead>
+      <tr><th rowspan="2">Model</th><th class="num group" colspan="4">Win</th><th class="num group" colspan="4">Podium (top 3)</th></tr>
+      <tr>{% for _ in range(2) %}<th class="num">ROC-AUC</th><th class="num">Precision</th><th class="num">Recall</th><th class="num">F1</th>{% endfor %}</tr>
+    </thead>
+    <tbody><tr><td>{{ name }}</td>{{ classification_cells(s.classification, true) }}</tr></tbody>
+    <tbody class="baselines">
+      <tr><td>Baseline: personal best</td>{{ classification_cells(b.personal_best.classification) }}</tr>
+      {% if b.glicko %}<tr><td>Baseline: Glicko rating</td>{{ classification_cells(b.glicko.classification) }}</tr>{% endif %}
+      <tr><td>Baseline: random order</td>{{ classification_cells(b.random.classification) }}</tr>
+    </tbody>
+  </table>
+  </div>
+  {% endif %}
+</section>
+
+{% if (pl or ridge) and page.probabilities %}
+{{ probability_card(page.probabilities, s.winner_accuracy,
+                    ", the share of the " ~ "{:,}".format(s.simulations) ~ " simulated runs of their race in which they did it" if ridge else "") }}
+{% endif %}
+{% if page.finals %}
+{{ finals_card(page.finals, "gap") }}
+{% endif %}
+
+<section class="model-card">
+  <h2>Feature importance</h2>
+  <div class="bt-importance">
+    <div>
+      <h3>Permutation importance</h3>
+      <p class="muted">Percentage points of placement accuracy lost when a feature is shuffled among the test athletes
+        (hover for the spread over the shuffles).{% if ridge %} <code>wind</code> is overstated here: nearly every race has one wind, so its differences from the field are almost always 0 and the shuffle makes up differences that never happen.{% endif %}</p>
+      <div class="grid-wrap">
+      <table class="model-table importance">
+        <thead><tr><th>Feature</th><th class="num">Accuracy lost</th></tr></thead>
+        <tbody>
+          {% for feature, cells in page.permutation %}{% set value, width = cells[0] %}
+          <tr><td><code>{{ feature }}</code></td>
+            <td class="num bar-cell" title="± {{ '%.2f'|format(page.permutation_std[feature]) }} points over the shuffles">
+              <span class="bar" style="width: {{ '%.1f'|format(width) }}%"></span><span class="bar-value">{{ "%.2f"|format(value) }}</span></td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      </div>
+    </div>
+    <div>
+      <h3>Weights (in place of split gain)</h3>
+      {% if ridge %}
+      <p class="muted">A linear model has no splits, so its weights show what it relies on: the seconds added to the
+        predicted gap per standard deviation of the feature's difference from the field (above 0: higher values than the
+        field's are slower). If missing: the seconds added when only this athlete's value is missing, against being level
+        with the field. Correlated features share or offset each other's weight, so read the weights together.
+        <code>RoundStage</code> and <code>altitude</code> are the same for every athlete in a race, so their differences
+        are always 0 and so are their weights; <code>wind</code> differs only in the few races that group several heats.</p>
+      {% else %}
+      <p class="muted">A linear model has no splits, so its weights show what it relies on: the change in strength per
+        standard deviation of the feature, which is the change in log-odds of finishing ahead of another athlete (above 0:
+        higher values help). Odds ratio: e<sup>weight</sup>. If missing: the change in strength when the feature is
+        missing rather than at the median. Correlated features share or offset each other's weight, and features that go
+        missing together, as in an athlete's first race, split one missing effect between them, so read the weights
+        together.{% if "RoundStage" in results.features %} <code>RoundStage</code> and <code>altitude</code> are the same
+        for every athlete in a race (a race is a venue, date and round), so they can't put one athlete ahead of another
+        and their weights are 0; <code>wind</code> differs only in the few races that group several heats.{% endif %}</p>
+      {% endif %}
+      <div class="grid-wrap">
+      <table class="model-table importance">
+        <thead><tr><th>Feature</th><th class="num">{{ "Seconds per SD" if ridge else "Weight per SD" }}</th>{% if not ridge %}<th class="num">Odds ratio</th>{% endif %}<th class="num">If missing</th></tr></thead>
+        <tbody>
+          {% for feature, weight, odds, missing, width in page.weights %}
+          <tr><td><code>{{ feature }}</code></td>
+            <td class="num bar-cell"><span class="bar" style="width: {{ '%.1f'|format(width) }}%"></span><span class="bar-value">{{ "%+.3f"|format(weight) }}</span></td>
+            {% if not ridge %}<td class="num">{{ "%.3f"|format(odds) }}</td>{% endif %}<td class="num">{{ "%+.3f"|format(missing) if missing is number else "—" }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      </div>
+    </div>
+  </div>
+
+  <h3>SHAP values</h3>
+  {% if ridge %}
+  <p class="muted">SHAP values of each athlete's predicted gap (shap.LinearExplainer), in seconds; a feature's "was
+    missing" column is added to it. Mean |SHAP| over 2,000 test athletes; the arrow says which way a higher value than the
+    field's pushes the gap: ↑ slower, ↓ faster.</p>
+  {% else %}
+  <p class="muted">SHAP values of each athlete's strength (shap.LinearExplainer), in log-odds of finishing ahead of
+    another athlete; a feature's "was missing" column is added to it. Mean |SHAP| over 2,000 test athletes; the arrow
+    says which way higher values push the strength: ↑ stronger, ↓ weaker.</p>
+  {% endif %}
+  <div class="bt-shap">
+    <div class="grid-wrap">
+    <table class="model-table importance">
+      <thead><tr><th>Feature</th><th class="num">Mean |SHAP|</th></tr></thead>
+      <tbody>
+        {% for feature, cells in page.shap_table %}{% set value, width = cells[0] %}{% set dir = page.shap_direction[feature] %}
+        <tr><td><code>{{ feature }}</code></td>
+          <td class="num bar-cell"><span class="bar" style="width: {{ '%.1f'|format(width) }}%"></span><span class="bar-value">{{ "%.3f"|format(value) }}
+            <span class="dir" title="{% if ridge %}{{ 'Higher values: slower' if dir and dir > 0.1 else 'Higher values: faster' if dir and dir < -0.1 else 'No clear direction' }}{% else %}{{ 'Higher values: stronger' if dir and dir > 0.1 else 'Higher values: weaker' if dir and dir < -0.1 else 'No clear direction' }}{% endif %}">{{ "↑" if dir and dir > 0.1 else "↓" if dir and dir < -0.1 else "·" }}</span></span></td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    </div>
+    <div>
+      {{ shap_legend() }}
+      {% if ridge %}
+      {{ shap_plot(page.shap_plot, name, "predicted gap in seconds", "s", "SHAP value (s)") }}
+      {% else %}
+      {{ shap_plot(page.shap_plot, name, "strength in log-odds", "log-odds", "SHAP value (log-odds)") }}
+      {% endif %}
+    </div>
+  </div>
+</section>
+{% endif %}
+{% endif %}
+{% endif %}
+
+{% if model not in reports %}
+<section class="model-card" id="code">
+  <h2>Code</h2>
+  <p class="muted"><code>app/{{ m.script }}</code>, run with <code>docker compose run --rm models{% if model != "boosted" %} {{ module }}{% endif %}</code>
+    (<a href="{{ url_for('views.model_results_source', script=m.script[:-3]) }}">plain text</a>).</p>
+  <pre class="code"><code>{{ code }}</code></pre>
+</section>
+{% endif %}
+</div>
+{% endblock %}

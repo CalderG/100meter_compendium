@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block title %}SQL query · Glicko ratings{% endblock %}
+{% block crumbs %}
+<span>/</span> <a href="{{ url_for('views.glicko_index') }}">glicko_rankings</a>
+<span>/</span> <a href="{{ url_for('views.glicko_query') }}">SQL query</a>
+{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>SQL query</h1>
+    <p class="muted">One read-only <code>SELECT</code> (or <code>WITH … SELECT</code>) against <code>glicko_rankings</code>.
+      Tables: <a href="{{ url_for('views.glicko_table', table='results') }}">results</a>,
+      <a href="{{ url_for('views.glicko_table', table='athlete_ratings') }}">athlete_ratings</a>,
+      <a href="{{ url_for('views.glicko_table', table='rating_history') }}">rating_history</a>.</p>
+  </div>
+</div>
+
+<form class="query sql-form" method="get">
+  <label>Query
+    <textarea name="sql" rows="9" spellcheck="false" autocapitalize="off">{{ sql_text }}</textarea>
+  </label>
+  <div class="query-actions">
+    <label>Row limit
+      <select name="limit">{% for n in limits %}<option {{ 'selected' if n == limit }}>{{ n }}</option>{% endfor %}</select>
+    </label>
+    <button class="primary" type="submit">Run query</button>
+    {% if result %}<a href="{{ url_for('api.glicko_query', sql=sql_text, limit=limit, format='csv') }}">Download CSV</a>{% endif %}
+  </div>
+  <p class="hint">Examples:
+    {% for label, text in examples.items() %}<a href="{{ url_for('views.glicko_query', sql=text) }}">{{ label }}</a>{{ ' · ' if not loop.last }}{% endfor %}
+  </p>
+</form>
+
+{% if error %}<div class="flash flash-error">{{ error }}</div>{% endif %}
+
+{% if result %}
+<p class="muted">{{ "{:,}".format(result.rows | length) }} row{{ '' if result.rows | length == 1 else 's' }}
+  {%- if result.truncated %} (stopped at the {{ "{:,}".format(result.limit) }}-row limit){% endif %} · {{ result.elapsed_ms }} ms</p>
+<div class="grid-wrap">
+  <table class="grid">
+    <thead><tr>{% for c in result.columns %}<th>{{ c }}</th>{% endfor %}</tr></thead>
+    <tbody>
+      {% for row in result.rows %}
+      <tr>
+        {% for v in row %}
+        <td class="{{ 'num' if v is number and v is not boolean }}{{ ' null' if v is none }}">
+          {%- if v is none -%}—{%- elif v is float -%}{{ '%.6g' | format(v) }}{%- else -%}{{ v }}{%- endif -%}
+        </td>
+        {% endfor %}
+      </tr>
+      {% else %}
+      <tr><td colspan="{{ result.columns | length or 1 }}" class="muted">No rows.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
+{% endblock %}

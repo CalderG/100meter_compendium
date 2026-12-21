@@ -1,0 +1,49 @@
+/* Calendar for the date ranges (date_picker.js), on the night sky's dark surfaces. */
+
+/* The box, with the calendar button where the browser's own icon was. Loaded after athlete.css, so
+   these win over .h2h-toolbar .chart-range button and input. */
+.date-field { position: relative; display: inline-flex; align-items: center; }
+.date-field input { padding-right: 1.9rem; }
+.date-field input::-webkit-calendar-picker-indicator { display: none; }
+.date-field button.date-field-open {
+  position: absolute; right: 0.2rem; top: 50%; transform: translateY(-50%);
+  display: grid; place-items: center; width: 1.45rem; height: 1.45rem; padding: 0; border: 0; border-radius: 4px;
+  color: var(--muted); background: transparent; cursor: pointer;
+}
+.date-field button.date-field-open:hover, .date-field button.date-field-open:focus-visible { color: var(--text); background: rgba(255, 255, 255, 0.12); }
+.date-field button.date-field-open:disabled { opacity: 0.4; cursor: default; background: transparent; }
+/* Firefox: its own calendar icon cannot be hidden, so the button sits over it on the box's colour. */
+.date-field.cover input { padding-right: 0.3rem; }
+.date-field.cover button.date-field-open { right: 0.15rem; background: #080c18; }
+.date-field.cover button.date-field-open:hover, .date-field.cover button.date-field-open:focus-visible { background: #1b2232; }
+.date-field.cover button.date-field-open:disabled { background: #080c18; }
+.date-field-open svg { width: 0.95rem; height: 0.95rem; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; }
+
+.date-picker {
+  position: absolute; z-index: 20; width: 17.5rem; padding: 0.6rem 0.65rem 0.5rem; border-radius: 10px;
+  background: rgba(10, 15, 28, 0.98); border: 1px solid var(--border); box-shadow: 0 14px 36px rgba(0, 0, 0, 0.6);
+  color: var(--text); font-size: 0.9rem; font-variant-numeric: tabular-nums;
+  animation: h2h-fade-in 0.15s ease both; user-select: none; -webkit-user-select: none;
+}
+.dp-head { display: flex; justify-content: space-between; gap: 0.5rem; margin-bottom: 0.4rem; }
+.dp-spin { display: flex; align-items: center; gap: 0.15rem; }
+.dp-label { font-weight: 650; padding-right: 0.25rem; }
+.dp-month { min-width: 5.6rem; }
+.date-picker button { font: inherit; color: var(--text); cursor: pointer; }
+.dp-step {
+  width: 1.6rem; height: 1.6rem; padding: 0; border-radius: 6px; font-size: 0.7rem; line-height: 1;
+  background: rgba(255, 255, 255, 0.06); border: 1px solid var(--border); touch-action: none;
+}
+.dp-step:hover, .dp-step:focus-visible { background: rgba(122, 167, 255, 0.22); outline: none; }
+.dp-step:active { background: rgba(122, 167, 255, 0.4); }
+.dp-step:disabled { opacity: 0.35; cursor: default; background: transparent; }
+.dp-grid { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.dp-grid th { padding: 0.15rem 0; color: var(--muted); font-size: 0.75rem; font-weight: 600; text-align: center; }
+.dp-grid td { padding: 1px; text-align: center; }
+.dp-day { width: 100%; height: 1.85rem; padding: 0; border: 0; border-radius: 6px; background: transparent; }
+.dp-day:hover, .dp-day:focus-visible { background: rgba(122, 167, 255, 0.22); outline: none; }
+.dp-day.selected { background: var(--accent); color: #fff; font-weight: 700; }
+.dp-day:disabled { color: var(--muted); opacity: 0.35; cursor: default; background: transparent; }
+.dp-hint { margin: 0.35rem 0 0; color: var(--muted); font-size: 0.72rem; text-align: center; }
+
+@media (prefers-reduced-motion: reduce) { .date-picker { animation: none; } }

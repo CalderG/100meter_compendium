@@ -1,0 +1,14 @@
+# For the model scripts (app/model_results.py and the others; the models service in docker-compose.yml) only; the site doesn't need them.
+pandas>=2.2
+numpy>=2
+scikit-learn>=1.5
+xgboost>=2.1
+lightgbm>=4.7
+catboost>=1.2.7
+shap>=0.46
+# app/lightgbm_tuning.py: Optuna searches the LightGBM models' settings.
+optuna>=4.0
+# app/small_transformer_test.py: the race transformer. The CPU build (no GPU in the container), from
+# PyTorch's own index, so pip doesn't pull the CUDA wheels.
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch==2.8.0+cpu

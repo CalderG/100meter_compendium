@@ -1,0 +1,169 @@
+{% extends "base.html" %}
+{% block title %}Leaderboards · The 100m Compendium{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='h2h_network.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='athlete.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='leaderboards.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='date_picker.css') }}">
+{% endblock %}
+{% block body_class %}h2h-page h2h-revamp athlete-page{% endblock %}
+{% block crumbs %}<span>/</span> <a href="{{ url_for('views.leaderboards_page') }}">Leaderboards</a>{% endblock %}
+{% block content %}
+<!-- The table's columns have fixed widths (leaderboards.css), so they stay put as rows are added.
+     leaderboards.js fetches the season's list from data-url (season bests), data-ratings-url (Glicko
+     ratings, after the Glicko Ratings button), data-averages-url (finishing time averages, after the
+     Finishing Time Average button), data-averages-finals-url (the same, finals only) or data-sub10-url (percentages of sub-10 runs) or data-sub10-finals-url (the same, finals only) and adds its rows as the table is scrolled. The button of the list
+     shown reads Season Bests, and goes back to them. With a date range in place of the season,
+     each URL has "range" for the year and ?from=&to=, and the Season menu shows XXXX. -->
+<section class="h2h-toolbar athlete-card leaderboard" id="leaderboard" aria-labelledby="leaderboard-title"
+         data-url="{{ url_for('api.leaderboard', year='YEAR') }}"
+         data-ratings-url="{{ url_for('api.leaderboard_ratings', year='YEAR') }}"
+         data-averages-url="{{ url_for('api.leaderboard_averages', year='YEAR') }}"
+         data-averages-finals-url="{{ url_for('api.leaderboard_averages_finals', year='YEAR') }}"
+         data-sub10-url="{{ url_for('api.leaderboard_sub10', year='YEAR') }}"
+         data-sub10-finals-url="{{ url_for('api.leaderboard_sub10_finals', year='YEAR') }}"
+         data-athlete-url="{{ url_for('views.athlete', athlete_id=0) }}"
+         data-flag-url="{{ url_for('static', filename='flags/XXX.svg') }}"
+         data-reset-year="{{ reset_year }}">
+  <form class="results-head" method="get" action="{{ url_for('views.leaderboards_page') }}">
+    <h1 id="leaderboard-title">Leaderboards</h1>
+    <div class="leaderboard-season">
+      <div class="results-stat">
+        <label for="leaderboard-year">Season</label>
+        <select id="leaderboard-year" name="year">
+          <option value="" id="leaderboard-year-custom"{% if period.season %} hidden{% else %} selected{% endif %}>XXXX</option>
+          {% for y in years %}<option{% if y == period.season %} selected{% endif %}>{{ y }}</option>{% endfor %}
+        </select>
+      </div>
+      <!-- Enter scrolls the table to the next sprinter whose name matches; ✕ clears it and goes back to the top. -->
+      <div class="leaderboard-find" role="search">
+        <label class="visually-hidden" for="leaderboard-find">Find a sprinter in this list</label>
+        <input type="search" id="leaderboard-find" placeholder="Enter a sprinter's name." autocomplete="off" spellcheck="false"
+               aria-describedby="leaderboard-find-status">
+        <button type="button" class="leaderboard-find-clear" id="leaderboard-find-clear" aria-label="Clear the search" hidden>✕</button>
+      </div>
+      <p class="leaderboard-find-status" id="leaderboard-find-status" aria-live="polite"></p>
+    </div>
+    <!-- Any date range; changing it sets the Season menu to XXXX, and Reset goes back to the season. -->
+    <div class="chart-range leaderboard-range" id="leaderboard-range">
+      <label for="leaderboard-from">From</label>
+      <input type="date" id="leaderboard-from" name="from" value="{{ period.start }}" min="{{ first_day }}" max="{{ last_day }}" required data-picker>
+      <label for="leaderboard-to">to</label>
+      <input type="date" id="leaderboard-to" name="to" value="{{ period.end }}" min="{{ first_day }}" max="{{ last_day }}" required data-picker>
+      <button type="button" id="leaderboard-range-reset">Reset</button>
+    </div>
+    {% for b, label in (("glicko", "Glicko Ratings"), ("fta", "Finishing Time Average"), ("ffta", "Finishing Finals Time Average"),("st", "Percentage of Sub-10 Runs"), ("stf", "Percentage of Sub 10 Final Runs")) %}
+    <button type="submit" class="results-mode leaderboard-board" data-board="{{ b }}" data-label="{{ label }}" name="board"
+            value="{{ 'bests' if board == b else b }}" aria-pressed="{{ 'true' if board == b else 'false' }}">
+      {{- "Season Bests" if board == b else label -}}
+    </button>
+    {% endfor %}
+    <p class="leaderboard-count" id="leaderboard-count" aria-live="polite"></p>
+    <input type="hidden" name="wind" value="{{ wind }}" id="leaderboard-wind-value">
+    <input type="hidden" name="fta" value="{{ fta }}" id="leaderboard-fta-value">
+    <input type="hidden" name="ffta" value="{{ ffta }}" id="leaderboard-ffta-value">
+    <input type="hidden" name="st" value="{{ st }}" id="leaderboard-st-value">
+    <input type="hidden" name="stf" value="{{ stf }}" id="leaderboard-stf-value">
+    <noscript><button type="submit">Show</button></noscript>
+  </form>
+  <div class="results-scroll leaderboard-scroll" id="leaderboard-scroll">
+    <table class="h2h-races-table leaderboard-table" id="leaderboard-table" data-board="{{ board }}">
+      <thead data-board="bests"{% if board != 'bests' %} hidden{% endif %}>
+        <tr>
+          <th class="num col-rank">Rank</th>
+          <th class="num col-mark">Season Best</th>
+          <th class="num menu-head col-wind">
+            <label for="leaderboard-wind">Wind Reading (m/s)</label>
+            <select id="leaderboard-wind" aria-label="Season bests to include">
+              <option value="legal"{% if wind == 'legal' %} selected{% endif %}>Wind-legal only</option>
+              <option value="all"{% if wind == 'all' %} selected{% endif %}>All (incl. wind-aided)</option>
+              <option value="corrected"{% if wind == 'corrected' %} selected{% endif %}>Time-corrected</option>
+            </select>
+          </th>
+          <th class="col-name">Sprinter</th>
+          <th class="col-country">Country</th>
+          <th class="col-dob">Date of Birth</th>
+          <th class="num col-place">Position</th>
+          <th class="col-round">Round</th>
+          <th class="col-venue">Venue</th>
+          <th class="col-date">Date</th>
+        </tr>
+      </thead>
+      <thead data-board="fta"{% if board != 'fta' %} hidden{% endif %}>
+        <tr>
+          <th class="num col-rank">Rank</th>
+          <th class="num menu-head col-value">
+            <label for="leaderboard-fta">Finishing Time Average</label>
+            <select id="leaderboard-fta" aria-label="Results to average">
+              <option value="raw"{% if fta == 'raw' %} selected{% endif %}>Raw results</option>
+              <option value="corrected"{% if fta == 'corrected' %} selected{% endif %}>Time-corrected</option>
+            </select>
+          </th>
+          <th class="col-name">Sprinter</th>
+          <th class="col-country">Country</th>
+          <th class="col-dob">Date of Birth</th>
+        </tr>
+      </thead>
+      <thead data-board="ffta"{% if board != 'ffta' %} hidden{% endif %}>
+        <tr>
+          <th class="num col-rank">Rank</th>
+          <th class="num menu-head col-value">
+            <label for="leaderboard-ffta">Finishing Finals Time Average</label>
+            <select id="leaderboard-ffta" aria-label="Final results to average">
+              <option value="raw"{% if ffta == 'raw' %} selected{% endif %}>Raw results</option>
+              <option value="corrected"{% if ffta == 'corrected' %} selected{% endif %}>Time-corrected</option>
+            </select>
+          </th>
+          <th class="col-name">Sprinter</th>
+          <th class="col-country">Country</th>
+          <th class="col-dob">Date of Birth</th>
+        </tr>
+      </thead>
+      <thead data-board="st"{% if board != 'st' %} hidden{% endif %}>
+        <tr>
+          <th class="num col-rank">Rank</th>
+          <th class="num menu-head col-value">
+            <label for="leaderboard-st">Percentage of Sub-10 Runs</label>
+            <select id="leaderboard-st" aria-label="Results counted">
+              <option value="raw"{% if st == 'raw' %} selected{% endif %}>Raw results</option>
+              <option value="corrected"{% if st == 'corrected' %} selected{% endif %}>Time-corrected</option>
+            </select>
+          </th>
+          <th class="col-name">Sprinter</th>
+          <th class="col-country">Country</th>
+          <th class="col-dob">Date of Birth</th>
+        </tr>
+      </thead>
+      <thead data-board="stf"{% if board != 'stf' %} hidden{% endif %}>
+        <tr>
+          <th class="num col-rank">Rank</th>
+          <th class="num menu-head col-value">
+            <label for="leaderboard-stf">Percentage of Sub 10 Final Runs</label>
+            <select id="leaderboard-stf" aria-label="Final results counted">
+              <option value="raw"{% if stf == 'raw' %} selected{% endif %}>Raw results</option>
+              <option value="corrected"{% if stf == 'corrected' %} selected{% endif %}>Time-corrected</option>
+            </select>
+          </th>
+          <th class="col-name">Sprinter</th>
+          <th class="col-country">Country</th>
+          <th class="col-dob">Date of Birth</th>
+        </tr>
+      </thead>
+      <thead data-board="glicko"{% if board != 'glicko' %} hidden{% endif %}>
+        <tr>
+          <th class="num col-rank">Rank</th>
+          <th class="num col-value">Glicko Rating</th>
+          <th class="col-name">Sprinter</th>
+          <th class="col-country">Country</th>
+          <th class="col-dob">Date of Birth</th>
+        </tr>
+      </thead>
+      <tbody id="leaderboard-rows"></tbody>
+    </table>
+    <p class="leaderboard-message" id="leaderboard-message">Loading…</p>
+    <div class="leaderboard-more" id="leaderboard-more" aria-hidden="true"></div>
+  </div>
+</section>
+<script src="{{ url_for('static', filename='date_picker.js') }}"></script>
+<script src="{{ url_for('static', filename='leaderboards.js') }}"></script>
+{% endblock %}

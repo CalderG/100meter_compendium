@@ -1,0 +1,104 @@
+{% extends "base.html" %}
+{% block title %}{{ ds.table }} · The 100m Compendium{% endblock %}
+{% block crumbs %}
+{% if ds.read_only %}<span>/</span> <a href="{{ url_for('views.glicko_index') }}">{{ ds.source_file }}</a>{% endif %}
+<span>/</span> <a href="{{ url_for(request.endpoint, table=ds.table) }}">{{ ds.table }}</a>
+{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>{{ ds.table }}</h1>
+    <p class="muted">{{ "{:,}".format(total) }} matching rows · {{ 'read-only, in' if ds.read_only else 'from' }} {{ ds.source_file }}</p>
+  </div>
+  <div class="actions">
+    {% if demo_mode %}
+    {% elif ds.read_only %}
+    <a class="button primary" href="{{ url_for('views.glicko_query') }}">SQL query</a>
+    {% else %}
+    <a class="button" href="{{ url_for('api.export', table=ds.table) }}">Download parquet</a>
+    <a class="button primary" href="{{ url_for('views.new_row', table=ds.table) }}">New row</a>
+    {% endif %}
+  </div>
+</div>
+
+<form class="query" method="get">
+  <input type="hidden" name="sort" value="{{ sort or '' }}">
+  <input type="hidden" name="order" value="{{ 'desc' if descending else 'asc' }}">
+  <label class="search">Search text columns
+    <input type="search" name="search" value="{{ search }}" placeholder="e.g. Bolt, Tokyo, Final">
+  </label>
+  <fieldset>
+    <legend>Filters</legend>
+    {% for f in filters + [('', 'eq', '')] %}
+    <div class="filter-row">
+      <select name="fcol" aria-label="Column">
+        <option value="">— column —</option>
+        {% for c in ds.columns %}<option value="{{ c.name }}" {{ 'selected' if c.name == f[0] }}>{{ c.name }}</option>{% endfor %}
+      </select>
+      <select name="fop" aria-label="Operator">
+        {% for op, label in operators.items() %}<option value="{{ op }}" {{ 'selected' if op == f[1] }}>{{ label }}</option>{% endfor %}
+      </select>
+      <input name="fval" aria-label="Value" value="{{ f[2] if f[1] not in ('isnull', 'notnull') else '' }}" placeholder="value">
+    </div>
+    {% endfor %}
+    <p class="hint">Clear a filter's column to remove it.</p>
+  </fieldset>
+  <div class="query-actions">
+    <label>Rows per page
+      <select name="per_page">{% for n in page_sizes %}<option {{ 'selected' if n == per_page }}>{{ n }}</option>{% endfor %}</select>
+    </label>
+    <button class="primary" type="submit">Apply</button>
+    <a href="{{ url_for(request.endpoint, table=ds.table) }}">Reset</a>
+  </div>
+</form>
+
+{% if error %}<div class="flash flash-error">{{ error }}</div>{% endif %}
+
+<div class="grid-wrap">
+  <table class="grid">
+    <thead>
+      <tr>
+        {% if not ds.read_only and not demo_mode %}<th></th>{% endif %}
+        {% for c in ds.columns %}
+        {% set active = sort == c.name %}
+        <th class="{{ 'num' if c.kind in ('int', 'float') }}">
+          <a href="{{ url_with(sort=c.name, order='asc' if active and descending or not active else 'desc', page=None) }}" title="{{ c.data_type }}">
+            {{ c.name }}{% if active %} {{ '▼' if descending else '▲' }}{% endif %}
+          </a>
+        </th>
+        {% endfor %}
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in rows %}
+      <tr>
+        {% if not ds.read_only and not demo_mode %}
+        <td class="row-actions">
+          <a href="{{ url_for('views.edit_row', table=ds.table, pk=row[ds.pk]) }}">Edit</a>
+          <form method="post" action="{{ url_for('views.delete_row', table=ds.table, pk=row[ds.pk]) }}"
+                onsubmit="return confirm('Delete row {{ row[ds.pk] }}?')">
+            <input type="hidden" name="next" value="{{ request.full_path }}">
+            <button class="link danger" type="submit">Delete</button>
+          </form>
+        </td>
+        {% endif %}
+        {% for c in ds.columns %}
+        {% set v = row[c.name] %}
+        <td class="{{ 'num' if c.kind in ('int', 'float') }}{{ ' null' if v is none }}">
+          {%- if v is none -%}—{%- elif c.kind == 'float' -%}{{ '%.6g' | format(v) }}{%- else -%}{{ v }}{%- endif -%}
+        </td>
+        {% endfor %}
+      </tr>
+      {% else %}
+      <tr><td colspan="{{ ds.columns | length + (0 if ds.read_only else 1) }}" class="muted">No rows match.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<nav class="pager">
+  {% if page > 1 %}<a href="{{ url_with(page=1) }}">« First</a><a href="{{ url_with(page=page - 1) }}">‹ Prev</a>{% endif %}
+  <span>Page {{ "{:,}".format(page) }} of {{ "{:,}".format(pages) }}</span>
+  {% if page < pages %}<a href="{{ url_with(page=page + 1) }}">Next ›</a><a href="{{ url_with(page=pages) }}">Last »</a>{% endif %}
+</nav>
+{% endblock %}

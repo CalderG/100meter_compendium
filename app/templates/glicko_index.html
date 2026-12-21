@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block title %}Glicko ratings · The 100m Compendium{% endblock %}
+{% block crumbs %}<span>/</span> <a href="{{ url_for('views.glicko_index') }}">{{ db }}</a>{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Glicko ratings</h1>
+    <p class="muted">The <code>{{ db }}</code> database, built from <code>rankingdata</code> by <code>flask build-glicko</code>. Read-only here.</p>
+  </div>
+  {% if tables is not none and not demo_mode %}
+  <div class="actions"><a class="button primary" href="{{ url_for('views.glicko_query') }}">SQL query</a></div>
+  {% endif %}
+</div>
+
+{% if tables is none %}
+  <div class="flash flash-error">The <code>{{ db }}</code> database hasn't been built yet.</div>
+  <p>Build it from the project folder with:</p>
+  <pre class="code">docker compose exec web flask build-glicko</pre>
+{% else %}
+<div class="cards">
+  {% for ds, count in tables %}
+  <a class="card" href="{{ url_for('views.glicko_table', table=ds.table) }}">
+    <h2>{{ ds.table }}</h2>
+    <p class="muted">{{ {'results': 'The race rows the ratings were built from',
+                         'athlete_ratings': "Each athlete's current rating and RD",
+                         'rating_history': 'One row per athlete per race: rating before and after'}.get(ds.table, '') }}</p>
+    <dl>
+      <div><dt>Rows</dt><dd>{{ "{:,}".format(count) }}</dd></div>
+      <div><dt>Columns</dt><dd>{{ ds.columns | length }}</dd></div>
+      <div><dt>Key</dt><dd><code>{{ ds.pk }}</code></dd></div>
+    </dl>
+  </a>
+  {% endfor %}
+</div>
+
+{% if not demo_mode %}
+<h2 class="section-title">Example queries</h2>
+<ul class="examples">
+  {% for label, text in examples.items() %}
+  <li><a href="{{ url_for('views.glicko_query', sql=text) }}">{{ label }}</a></li>
+  {% endfor %}
+</ul>
+{% endif %}
+{% endif %}
+{% endblock %}

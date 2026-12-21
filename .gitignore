@@ -1,0 +1,34 @@
+# Data: never commit it. The site's data is kept privately.
+*.parquet
+*.csv
+*.tsv
+*.xlsx
+*.json
+*.nc
+*.dump
+*.backup
+*.sql
+!app/schema_by_id.sql
+!demo/demo_web_role.sql
+**/backups/
+**/posteriors/
+**/data/
+**/demo-backups/
+**/demo-secrets/
+
+# Secrets
+.env
+*.env
+!*.env.example
+!.env.example
+
+# Deployment files kept privately
+DEMO_RUNBOOK.md
+DEMO_PUNCH_LIST.md
+**/Caddyfile
+
+# Python and tooling
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/

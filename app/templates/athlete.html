@@ -1,0 +1,247 @@
+{% extends "base.html" %}
+{% set a = athlete %}
+{% macro mark(label, legal, any, year) -%}
+  {%- if legal is not none -%}{{ label }} <b>{{ "%.2f"|format(legal) }}</b>{% if year %} ({{ year }}){% endif %}
+  {%- elif any is not none -%}{{ label }} <b>{{ "%.2f"|format(any) }}w</b>{% if year %} ({{ year }}){% endif %}
+  {%- else -%}{{ label }} none{%- endif -%}
+{%- endmacro %}
+{# What each statistic's name stands for, shown on hover in the results summary and in Peaks. #}
+{% set titles = {
+  "ST%": "Percentage of Sub-10 Runs", "STF%": "Percentage of Sub 10 Final Runs",
+  "AFP": "Average Finishing Position", "AMP": "Away Median Position", "HMP": "Home Median Position",
+  "FTA": "Finishing Time Average", "FFTA": "Finishing Finals Time Average",
+  "PB": "Personal Best", "SB": "Season Best",
+} %}
+{% macro num(value, fmt="%.2f") %}{{ fmt|format(value) if value is not none else "—" }}{% endmacro %}
+{% macro stat(abbr, title, value, fmt="%.2f", corrected=none, has_corrected=false) -%}
+  <div class="results-stat">
+    <abbr title="{{ title }}">{{ abbr }}</abbr>
+    {%- if has_corrected %}
+    <span class="raw">{{ num(value, fmt) }}</span><span class="tc">{{ num(corrected, fmt) }}</span>
+    {%- else %}
+    <span>{{ num(value, fmt) }}</span>
+    {%- endif %}
+  </div>
+{%- endmacro %}
+{% block title %}{{ a.name }} · The 100m Compendium{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='h2h_network.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='athlete.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='date_picker.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='medals/medals.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='ribbons/ribbons.css') }}">
+{% endblock %}
+{% block body_class %}h2h-page h2h-revamp athlete-page{% endblock %}
+{% block crumbs %}<span>/</span> <a href="{{ url_for('views.athlete', athlete_id=a.id) }}">{{ a.name }}</a>{% endblock %}
+{% block content %}
+<div class="athlete-top">
+<section class="h2h-toolbar athlete-card" aria-labelledby="athlete-name">
+  <div class="h2h-toolbar-row">
+    <a class="button" href="{{ url_for('views.index') }}">← New search</a>
+  </div>
+  <h1 id="athlete-name">{{ a.name }}
+    {%- if a.country %}
+    <span class="athlete-country">
+      {%- if flag %}<img class="flag" src="{{ url_for('static', filename='flags/' ~ flag ~ '.svg') }}" alt="">{% endif %}
+      ({{ country_name }})</span>
+    {%- endif %}
+  </h1>
+  <p>{% if dob %}{{ dob }} ({{ age }}){% else %}Date of birth unknown{% endif %}</p>
+  <p>{{ mark("PB", a.pb, a.best, a.pb_year if a.pb is not none else a.best_year) }},
+     {{ mark("SB", a.sb, a.sb_any, a.last_year) }}</p>
+  <p>
+    {%- if a.peak is none -%}No Glicko rating
+    {%- elif rating is not none -%}Glicko rating <b>{{ "%.1f"|format(rating) }}</b>, peak <b>{{ "%.1f"|format(a.peak) }}</b>
+    {%- else -%}Peak Glicko rating <b>{{ "%.1f"|format(a.peak) }}</b>
+    {%- endif -%}
+  </p>
+</section>
+
+<!-- Medals from Olympic Games and World Championships finals (static/medals/),
+     each with its year on the disc, and rosettes from National Championships and Olympic Trials
+     finals (static/ribbons/), with the year and the country on the
+     badge; a trials rosette names the Olympic Trials on hover.
+     When any part runs onto a second row, athlete_medals.js shows only the first rows until the
+     expand button (expand_icon.svg) is pressed. -->
+{% set ordinal = {1: "1st", 2: "2nd", 3: "3rd"} %}
+<section class="h2h-toolbar athlete-card athlete-medals" id="athlete-medals" aria-labelledby="medals-title">
+  <h2 id="medals-title">Championships</h2>
+  <div class="medals-parts" id="medals-parts">
+    {% for championship, kind, list in medals %}
+    {% set nationals = kind == "ribbon" %}
+    <div class="medals-part">
+      <h3>{{ championship }}</h3>
+      {% if list %}
+      <ul class="medal-list">
+        {% for m in list %}
+        {% set label = (ordinal[m.place] ~ " place" ~ (", " ~ m.competition if m.competition != championship else ""))
+                       if nationals else m.prize|capitalize %}
+        <li class="prize {{ 'ribbon' if nationals else 'medal' }} prize-{{ m.prize }}"
+            title="{{ label }}: {{ '%.2f'|format(m.result) if m.result is not none else '—' }}
+              {%- if m.wind is not none %} ({{ '%+.1f'|format(m.wind) }}){% endif %} · {{ m.venue }}
+              {%- if nationals and m.country_name %} ({{ m.country_name }}){% endif %} · {{ m.date }}">
+          <img src="{{ url_for('static', filename=('ribbons/' if nationals else 'medals/') ~ m.prize ~ '.svg') }}" alt="">
+          <span class="prize-text"><span class="visually-hidden">{{ label }}, </span>{{ m.year }}
+            {%- if nationals and m.country %}<span class="prize-country">{{ m.country }}</span>{% endif %}</span>
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <p class="medals-none">{{ "No ribbons" if nationals else "No medals" }}</p>
+      {% endif %}
+    </div>
+    {% endfor %}
+  </div>
+  <button type="button" class="medals-expand" id="medals-expand" aria-controls="medals-parts" aria-expanded="false" hidden>
+    <img src="{{ url_for('static', filename='icons/expand_icon.svg') }}" alt="">
+    <span class="visually-hidden">Show all medals and ribbons</span>
+  </button>
+</section>
+</div>
+
+{% if year %}
+<div class="athlete-main">
+<!-- Peaks, and under it the link to the athlete's head-to-head records: beside the results, to
+     their left (above them on a narrow screen); not with the Progression view. -->
+<div class="athlete-side">
+<!-- Peaks: the best rank the athlete ever held on the PB, FFTA and STF% leaderboards
+     (leaderboards.peaks()), with the value and the days or seasons they held it. -->
+<section class="h2h-toolbar athlete-card athlete-peaks" aria-labelledby="peaks-title">
+  <h2 id="peaks-title">Peaks</h2>
+  <ul class="peaks-list">
+    {% for key, abbr in (("pb", "PB"), ("ffta", "FFTA"), ("stf", "STF%")) %}
+    {% set p = peaks[key] if peaks else none %}
+    <li><abbr title="{{ titles[abbr] }}">{{ abbr }}</abbr>:
+      {%- if p %}
+      <b>{{ ("%.0f%%" if p.value == p.value|round else "%.1f%%")|format(p.value) if key == "stf" else "%.2f"|format(p.value) }}</b>
+      {{ "coranked" if p.coranked else "ranked" }} <b>#{{ p.rank }}</b> from {{ p.from }} to {{ p.to }}
+      {%- else %} —{% endif %}</li>
+    {% endfor %}
+  </ul>
+</section>
+
+<!-- The head-to-head records: the Head-to-Head Network button's picture (heads_icon.svg), larger,
+     and a link to the network centred on this athlete. -->
+{% set h2h_url = url_for('views.h2h_network_revamp', athlete=a.id) %}
+<section class="h2h-toolbar athlete-card athlete-h2h">
+  <a class="h2h-card-icon" href="{{ h2h_url }}" tabindex="-1" aria-hidden="true">
+    <img src="{{ url_for('static', filename='icons/heads_icon.svg') }}" alt="">
+  </a>
+  <a class="h2h-card-link" href="{{ h2h_url }}">See the head-to-head records for {{ a.name }}</a>
+</section>
+</div>
+
+<section class="h2h-toolbar athlete-card athlete-results{% if view == 'progression' %} progression{% endif %}" id="athlete-results"
+         aria-labelledby="results-title"
+         data-ratings-url="{{ url_for('api.athlete_ratings', athlete_id=a.id) }}">
+  <!-- Every year is in the page; athlete_results.js shows the one picked in the Year menu.
+       Each year's summary, its values from the year's last row, sits above a line and its results.
+       The view menu swaps the results for the Glicko rating graph and best marks by year. -->
+  <div class="results-head">
+    <form class="results-view-form" method="get" action="{{ url_for('views.athlete', athlete_id=a.id) }}">
+      <h2 id="results-title">
+        <label class="visually-hidden" for="results-view">Show</label>
+        <select id="results-view" name="view">
+          <option value="results"{% if view == 'results' %} selected{% endif %}>Results</option>
+          <option value="progression"{% if view == 'progression' %} selected{% endif %}>Progression</option>
+        </select>
+      </h2>
+      <input type="hidden" name="year" value="{{ year }}">
+      <noscript><button type="submit">Show</button></noscript>
+    </form>
+    <form class="results-stat results-only" method="get" action="{{ url_for('views.athlete', athlete_id=a.id) }}">
+      <label for="results-year">Year</label>
+      <select id="results-year" name="year">
+        {% for y, _ in results %}<option{% if y == year %} selected{% endif %}>{{ y }}</option>{% endfor %}
+      </select>
+      <noscript><button type="submit">Show</button></noscript>
+    </form>
+    {% for y, r in results %}
+    {% set s = r.summary %}
+    <div class="results-stats results-only" data-year="{{ y }}"{% if y != year %} hidden{% endif %}>
+      {{ stat("ST%", titles["ST%"], s.st * 100 if s.st is not none else none, "%.0f%%",
+              s.st_tc * 100 if s.st_tc is not none else none, true) }}
+      {{ stat("STF%", titles["STF%"], s.stf * 100 if s.stf is not none else none, "%.0f%%",
+              s.stf_tc * 100 if s.stf_tc is not none else none, true) }}
+      {{ stat("AFP", titles["AFP"], s.afp) }}
+      {# Medians are whole or halves, so one decimal. #}
+      {{ stat("AMP", titles["AMP"], s.amp, "%.1f") }}
+      {{ stat("HMP", titles["HMP"], s.hmp, "%.1f") }}
+      {{ stat("FTA", titles["FTA"], s.fta, corrected=s.fta_tc, has_corrected=true) }}
+      {{ stat("FFTA", titles["FFTA"], s.ffta, corrected=s.ffta_tc, has_corrected=true) }}
+      {{ stat("PB", titles["PB"], s.pb, corrected=s.pb_tc, has_corrected=true) }}
+      {{ stat("SB", titles["SB"], s.sb, corrected=s.sb_tc, has_corrected=true) }}
+    </div>
+    {% endfor %}
+    <button type="button" class="results-mode results-only" id="results-mode" aria-pressed="false">View time-corrected results</button>
+  </div>
+  <div class="results-scroll results-only">
+    <table class="h2h-races-table results-table">
+      <thead>
+        <tr><th>Date</th><th>Venue</th><th>Country</th><th>Round</th><th class="num">Result</th><th class="num">Wind</th><th class="num">Position</th><th>Competition</th></tr>
+      </thead>
+      {% for y, res in results %}
+      <tbody data-year="{{ y }}"{% if y != year %} hidden{% endif %}>
+        {% for r in res.rows %}
+        <tr>
+          <td>{{ r.date }}</td>
+          <td>{{ r.venue or "" }}</td>
+          <td>{% if r.country %}<span title="{{ r.country_name }}">{% if r.flag %}<img class="flag" src="{{ url_for('static', filename='flags/' ~ r.country ~ '.svg') }}" alt="" loading="lazy"> {% endif %}{{ r.country }}</span>{% endif %}</td>
+          <td>{{ r.round or "" }}</td>
+          <td class="num"><span class="raw">{{ "%.2f"|format(r.result) if r.result is not none else "" }}</span><span class="tc">{{ "%.2f"|format(r.result_tc) if r.result_tc is not none else "" }}</span></td>
+          <td class="num"><span class="raw">{{ "%.1f"|format(r.wind) if r.wind is not none else "" }}</span><span class="tc">{{ "0.0" if r.result_tc is not none else "" }}</span></td>
+          <td class="num">{{ r.place if r.place is not none else "" }}</td>
+          <td>{{ r.competition or "" }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+      {% endfor %}
+    </table>
+  </div>
+
+  <!-- Progression: the Glicko rating after each race (athlete_chart.js draws it from /ratings when
+       this view is first shown), and the personal and season best at the end of each year. -->
+  <div class="progression-view">
+    <div class="progression-chart">
+      <h3>Glicko Ratings Progression</h3>
+      <form class="chart-range" id="chart-range">
+        <label for="range-from">From</label> <input type="date" id="range-from" required data-picker>
+        <label for="range-to">to</label> <input type="date" id="range-to" required data-picker>
+        <button type="button" id="range-reset">Reset</button>
+      </form>
+      <div class="rating-chart" id="rating-chart"></div>
+      <p class="chart-hint">Drag over the graph to zoom in on a section · scroll or pinch to zoom · double-click or Reset for the whole career · click a circle for that race</p>
+    </div>
+    <div class="progression-bests">
+      <h3>Personal &amp; Season Best Progression</h3>
+      <div class="results-scroll">
+        <table class="h2h-races-table bests-table">
+          <thead><tr><th>Year</th><th class="num">Personal Best</th><th class="num">Season Best</th></tr></thead>
+          <tbody>
+            {% for b in bests %}
+            <tr><td>{{ b.year }}</td><td class="num">{{ num(b.pb) }}</td><td class="num">{{ num(b.sb) }}</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</section>
+</div>
+
+<!-- Asks before switching the results to time-corrected values; fades in as the H2H races table does. -->
+<div class="tc-dialog-backdrop" id="tc-dialog" hidden>
+  <div class="tc-dialog" role="dialog" aria-modal="true" aria-describedby="tc-dialog-text" aria-label="Time-corrected results">
+    <p id="tc-dialog-text">Time-corrected results are performances under neutral conditions - zero wind or altitude assistance. Note that this will also affect the following statistics: ST%, STF%, FTA, FFTA, PB, &amp; SB.</p>
+    <div class="tc-dialog-buttons">
+      <button type="button" class="tc-ok" id="tc-ok">OK</button>
+      <button type="button" class="tc-cancel" id="tc-cancel">Cancel</button>
+    </div>
+  </div>
+</div>
+<script src="{{ url_for('static', filename='date_picker.js') }}"></script>
+<script src="{{ url_for('static', filename='athlete_chart.js') }}"></script>
+<script src="{{ url_for('static', filename='athlete_results.js') }}"></script>
+{% endif %}
+<script src="{{ url_for('static', filename='athlete_medals.js') }}"></script>
+{% endblock %}

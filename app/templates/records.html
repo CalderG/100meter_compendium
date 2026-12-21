@@ -1,0 +1,88 @@
+{% extends "base.html" %}
+{% block title %}Records · The 100m Compendium{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='h2h_network.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='athlete.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='leaderboards.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='records.css') }}">
+{% endblock %}
+{% block body_class %}h2h-page h2h-revamp athlete-page{% endblock %}
+{% block crumbs %}<span>/</span> <a href="{{ url_for('views.records_page') }}">Records</a>{% endblock %}
+{% block content %}
+<!-- The world record's progression (/api/records), drawn by athlete_chart.js on the left and listed
+     newest first on the right; records.js fills both. The slider moves the date the list ends on:
+     only records set by then are drawn and listed. Clicking a point scrolls the table to its row,
+     which flashes gold. The Age Records menu swaps the world record for an age group's
+     (/api/records?age=u20, u18 or u16), and the Area Records menu for a continent's (?area=); the
+     two combine. -->
+<section class="h2h-toolbar athlete-card records" id="records" aria-labelledby="records-title"
+         data-url="{{ url_for('api.records') }}"
+         data-athlete-url="{{ url_for('views.athlete', athlete_id=0) }}"
+         data-flag-url="{{ url_for('static', filename='flags/XXX.svg') }}">
+  <div class="results-head">
+    <h1 id="records-title">Records</h1>
+    <!-- Age Records opens a menu of age groups; Senior goes back to the world record. -->
+    <div class="records-age">
+      <button type="button" class="results-mode" id="records-age-button" aria-haspopup="menu" aria-expanded="false" aria-controls="records-age-menu">Age Records <span aria-hidden="true">▾</span></button>
+      <div class="records-age-menu" id="records-age-menu" role="menu" aria-label="Age group" hidden>
+        <button type="button" role="menuitemradio" data-age="senior" aria-checked="true">Senior</button>
+        <button type="button" role="menuitemradio" data-age="u20" aria-checked="false">Under 20</button>
+        <button type="button" role="menuitemradio" data-age="u18" aria-checked="false">Under 18</button>
+        <button type="button" role="menuitemradio" data-age="u16" aria-checked="false">Under 16</button>
+      </div>
+    </div>
+    <!-- Area Records: the record of athletes running for a country of one continent; World goes back. -->
+    <div class="records-age">
+      <button type="button" class="results-mode" id="records-area-button" aria-haspopup="menu" aria-expanded="false" aria-controls="records-area-menu">Area Records <span aria-hidden="true">▾</span></button>
+      <div class="records-age-menu" id="records-area-menu" role="menu" aria-label="Area" hidden>
+        <button type="button" role="menuitemradio" data-area="world" aria-checked="true">World</button>
+        <button type="button" role="menuitemradio" data-area="asia" aria-checked="false">Asia</button>
+        <button type="button" role="menuitemradio" data-area="africa" aria-checked="false">Africa</button>
+        <button type="button" role="menuitemradio" data-area="australia" aria-checked="false">Australia</button>
+        <button type="button" role="menuitemradio" data-area="europe" aria-checked="false">Europe</button>
+        <button type="button" role="menuitemradio" data-area="north_america" aria-checked="false">North America</button>
+        <button type="button" role="menuitemradio" data-area="south_america" aria-checked="false">South America</button>
+      </div>
+    </div>
+    <p class="leaderboard-count" id="records-count" aria-live="polite"></p>
+  </div>
+  <div class="records-view">
+    <div class="records-chart">
+      <h2 id="records-chart-title">Evolution of the World Record</h2>
+      <!-- Only the end moves: from the first record's date to today. -->
+      <div class="records-slider">
+        <span id="records-start"></span>
+        <input type="range" id="records-end" min="0" max="0" value="0" step="1" aria-label="Show records set up to this date" disabled>
+        <output id="records-end-label" for="records-end"></output>
+        <button type="button" id="records-reset">Reset zoom</button>
+      </div>
+      <div class="rating-chart" id="records-chart"></div>
+      <!-- Each record holder's colour and point shape (records.js). -->
+      <ul class="records-legend" id="records-legend" aria-label="Record holders"></ul>
+      <p class="chart-hint">Drag over the graph to zoom in on a section · scroll or pinch to zoom · double-click or Reset zoom for the whole history · click a circle for that record</p>
+    </div>
+    <div class="records-list">
+      <div class="results-scroll records-scroll" id="records-scroll">
+        <table class="h2h-races-table leaderboard-table records-table">
+          <thead>
+            <tr>
+              <th class="num col-time">Time</th>
+              <th class="num col-wind">Wind (m/s)</th>
+              <th class="col-name">Sprinter</th>
+              <th class="col-country">Country</th>
+              <th class="col-dob">Date of Birth</th>
+              <th class="col-round">Round</th>
+              <th class="col-venue">Venue</th>
+              <th class="col-date">Date</th>
+            </tr>
+          </thead>
+          <tbody id="records-rows"></tbody>
+        </table>
+        <p class="leaderboard-message" id="records-message">Loading…</p>
+      </div>
+    </div>
+  </div>
+</section>
+<script src="{{ url_for('static', filename='athlete_chart.js') }}"></script>
+<script src="{{ url_for('static', filename='records.js') }}"></script>
+{% endblock %}

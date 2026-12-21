@@ -1,0 +1,247 @@
+/* Home page athlete search and the athlete page, on the Head-to-Head Network's night sky
+   (h2h_network.css), without its field of stars. */
+
+/* A country's flag, 4:3, in a suggestion or beside the athlete's name. */
+.flag {
+  display: inline-block; height: 0.9em; width: auto; aspect-ratio: 4 / 3; vertical-align: -0.08em;
+  border-radius: 2px; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.18);
+}
+.h2h-suggestions .sg-country { white-space: nowrap; }
+.h2h-suggestions .sg-country .flag { margin-right: 0.3em; }
+
+/* The athlete's details in a window like the Head-to-Head Network's toolbar, below the top bar. */
+.h2h-toolbar.athlete-card { position: static; margin: 12px 16px; width: fit-content; animation-delay: 0s; }
+.h2h-toolbar .button { padding: 0.25rem 0.7rem; background: rgba(255, 255, 255, 0.06); color: var(--text); text-decoration: none; }
+.h2h-toolbar .button:hover, .h2h-toolbar .button:focus-visible { background: rgba(255, 255, 255, 0.14); }
+.athlete-card h1 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 0.9rem; margin-bottom: 0.3rem; }
+.athlete-country { font-size: 0.8em; font-weight: 400; color: var(--muted); white-space: nowrap; }
+.athlete-country .flag { margin-right: 0.35em; }
+.athlete-card p { font-size: 0.95em; }
+.athlete-card p b { color: var(--text); font-weight: 600; }
+
+/* The details, with the medals to their right (under them on a narrow screen). */
+.athlete-top { display: flex; flex-wrap: wrap; align-items: stretch; gap: 12px 16px; margin: 12px 16px; }
+.athlete-top > .h2h-toolbar.athlete-card { margin: 0; }
+
+/* Championships: Olympic Games, World Championships and National Championships, side by side.
+   Beside the details while 22rem fits there. The first two are as wide as their medals in a row
+   (down to 10.5rem); National Championships takes the rest, its rosettes wrapping onto more rows. */
+.athlete-top > .h2h-toolbar.athlete-medals { flex: 1 1 22rem; width: auto; max-width: max-content; }
+/* athlete_medals.js: past each part's first row, the medals and rosettes wait for the expand button
+   (expand_icon.svg, a black disc with a see-through chevron, made white here; it turns to point up
+   while they are shown). */
+.athlete-medals.folded .prize.extra { display: none; }
+.medals-expand {
+  display: block; margin: 0.5rem auto 0; padding: 0.2rem; border: 0; border-radius: 50%;
+  background: transparent; cursor: pointer; line-height: 0;
+}
+.medals-expand[hidden] { display: none; }
+.medals-expand img {
+  display: block; width: 3.4rem; height: 3.4rem; margin: -0.85rem; filter: invert(1); opacity: 0.8;
+  transition: transform 0.2s ease, opacity 0.15s ease;
+}
+.medals-expand:hover img, .medals-expand:focus-visible img { opacity: 1; }
+.medals-expand:focus-visible { outline: 2px solid rgba(170, 200, 255, 0.75); outline-offset: 2px; }
+.medals-expand[aria-expanded="true"] img { transform: rotate(180deg); }
+@media (prefers-reduced-motion: reduce) { .medals-expand img { transition: none; } }
+.athlete-medals h2 { margin: 0 0 0.6rem; font-size: 1.1rem; }
+.medals-parts { display: grid; grid-template-columns: repeat(2, minmax(10.5rem, max-content)) minmax(10.5rem, 1fr); }
+.medals-part { padding: 0 1rem; min-width: 0; }
+.medals-part:first-child { padding-left: 0; }
+.medals-part:last-child { padding-right: 0; }
+.medals-part + .medals-part { border-left: 1px solid var(--border); }
+.medals-part h3 { margin: 0 0 0.5rem; font-size: 0.95rem; font-weight: 650; }
+.medals-none { margin: 0; color: var(--muted); font-size: 0.9em; }
+.medal-list { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0.5rem 0.6rem; margin: 0; padding: 0; list-style: none; }
+/* Each picture set (medals/ and ribbons/) is three PNGs of one size with the disc or badge in the
+   same place; medals.css and ribbons.css, written with them, say where. The text sits in its middle. */
+.prize { position: relative; cursor: default; }
+.prize img { display: block; width: 100%; height: 100%; filter: drop-shadow(0 3px 4px rgba(0, 0, 0, 0.55)); }
+.prize-text {
+  position: absolute; left: 50%; transform: translate(-50%, -50%);
+  display: flex; flex-direction: column; align-items: center; line-height: 1.05;
+  font-weight: 800; letter-spacing: 0.02em; font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.medal { width: 4.75rem; aspect-ratio: var(--medal-ratio, 268 / 344); }
+.medal .prize-text { top: var(--disc-y, 69.77%); font-size: 0.95rem; text-shadow: 0 1px 0 rgba(255, 255, 255, 0.55); }
+.prize-gold .prize-text { color: #6a4700; }
+.prize-silver .prize-text { color: #3c434d; }
+.prize-bronze .prize-text { color: #5e2a0b; }
+/* National Championships: the year with the country's code under it, on the rosette's badge. */
+.ribbon { width: 5.6rem; aspect-ratio: var(--ribbon-ratio, 151 / 270); }
+.ribbon .prize-text { top: var(--badge-y, 27.37%); font-size: 0.68rem; color: #fff; text-shadow: 0 1px 1px rgba(0, 0, 0, 0.45); }
+.prize-country { font-size: 0.8em; font-weight: 700; letter-spacing: 0.06em; opacity: 0.9; }
+.prize-white .prize-text { color: #6b3a12; text-shadow: 0 1px 0 rgba(255, 255, 255, 0.7); }
+/* On a phone: Olympic Games and World Championships side by side, two medals to a row, and
+   National Championships across the width under them. */
+@media (max-width: 480px) {
+  .medals-parts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .medals-part { padding: 0 0.6rem; }
+  .medals-part:nth-child(2) { padding-right: 0; }
+  .medals-part:nth-child(3) { grid-column: 1 / -1; padding: 0.7rem 0 0; margin-top: 0.7rem; border-left: 0; border-top: 1px solid var(--border); }
+  .medal { width: 3.7rem; }
+  .medal .prize-text { font-size: 0.75rem; }
+}
+
+/* The page scrolls (the night sky's body does not), for a long table on a small screen. */
+body.athlete-page { overflow: auto; }
+
+/* Results in one year, in a second window under the details, centred across the page.
+   The Progression view takes the full width from the left edge instead. */
+.h2h-toolbar.athlete-results { max-width: calc(100% - 32px); margin-left: auto; margin-right: auto; }
+.h2h-toolbar.athlete-results.progression { width: auto; max-width: none; margin-left: 16px; margin-right: 16px; }
+.athlete-results.progression .results-only { display: none !important; }
+.athlete-results:not(.progression) .progression-view { display: none; }
+
+/* Peaks and, under it, the head-to-head card (.athlete-side): above the results, their left edge
+   lined up with the details window's. Where they fit to the left of the centred results,
+   athlete_results.js sets .peaks-beside and they sit there, level with the results' top, out of
+   the flow so the results stay where they are. Hidden with the Progression view. */
+.athlete-main { position: relative; }
+.athlete-side {
+  display: flex; flex-direction: column; gap: 12px;
+  margin: 12px 16px; width: fit-content; max-width: min(20rem, calc(100% - 32px));
+}
+.athlete-side > .h2h-toolbar.athlete-card { margin: 0; width: auto; max-width: none; }
+.athlete-main.peaks-beside > .athlete-side { position: absolute; left: 16px; top: 0; margin: 0; }
+.athlete-main:has(> .athlete-results.progression) > .athlete-side { display: none; }
+
+/* The head-to-head card: the network button's picture (black on white, so inverted and screened
+   to white figures, as in the top bar), larger, over a link to the athlete's head-to-head records. */
+.athlete-h2h { display: flex; flex-direction: column; align-items: center; gap: 0.5rem; text-align: center; }
+.h2h-card-icon { display: block; line-height: 0; }
+.h2h-card-icon img { display: block; width: 5.5rem; height: auto; filter: invert(1); mix-blend-mode: screen; }
+.h2h-card-link { font-weight: 600; line-height: 1.35; }
+.athlete-peaks h2 { margin: 0 0 0.6rem; font-size: 1.1rem; }
+.peaks-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 0.55rem; font-size: 0.95em; line-height: 1.4; }
+.peaks-list b { color: var(--text); font-weight: 650; font-variant-numeric: tabular-nums; }
+.athlete-peaks abbr { color: var(--muted); font-weight: 600; text-decoration: none; cursor: help; }
+
+/* Results / Progression, in place of the window's heading. */
+.results-view-form { align-self: center; display: flex; gap: 0.4rem; align-items: center; }
+.results-view-form h2 { margin: 0; }
+#results-view {
+  font: inherit; font-size: 1.1rem; font-weight: 700; padding: 0.15rem 0.5rem; border-radius: 8px; cursor: pointer;
+  color: var(--text); background: rgba(8, 12, 24, 0.82); border: 1px solid rgba(160, 190, 255, 0.35);
+}
+#results-view:focus { outline: none; border-color: rgba(170, 200, 255, 0.75); }
+.results-head {
+  display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0.5rem 1.6rem;
+  padding: 0.1rem 0.2rem 0.7rem; margin-bottom: 0.7rem; border-bottom: 1px solid var(--border);
+}
+.results-head h2 { margin: 0; font-size: 1.1rem; align-self: center; }
+/* One year's values; their names line up in the row beside the Year menu. */
+.results-stats { display: contents; }
+.results-stats[hidden] { display: none; }
+/* Each name, with its value right under it. */
+.results-stat { display: flex; flex-direction: column; align-items: center; gap: 0.15rem; font-variant-numeric: tabular-nums; }
+.results-stat abbr, .results-stat label { color: var(--muted); font-size: 0.8em; font-weight: 600; text-decoration: none; cursor: help; }
+.results-stat label { cursor: default; }
+/* A tapped name shows its title (a touch screen has no hover); athlete_results.js sets .tip. */
+.results-stat abbr, .athlete-peaks abbr { position: relative; }
+.results-stat abbr.tip::after, .athlete-peaks abbr.tip::after {
+  content: attr(title); position: absolute; left: 50%; bottom: calc(100% + 0.3rem); transform: translateX(-50%);
+  z-index: 5; width: max-content; max-width: 12rem; padding: 0.3rem 0.5rem; border-radius: 6px;
+  color: var(--text); background: rgba(8, 12, 24, 0.95); border: 1px solid rgba(160, 190, 255, 0.35);
+  font-size: 0.8rem; font-weight: 500; text-align: center; white-space: normal;
+}
+.results-stat span { font-size: 1.05rem; font-weight: 650; }
+.results-stat select {
+  padding: 0.1rem 0.4rem; border-radius: 6px; font-weight: 650; color: var(--text);
+  background: rgba(8, 12, 24, 0.82); border: 1px solid rgba(160, 190, 255, 0.35);
+}
+.results-stat select:focus { outline: none; border-color: rgba(170, 200, 255, 0.75); }
+/* The table scrolls inside the window, under its own sticky header. */
+.results-scroll { max-height: 60vh; max-width: 100%; overflow: auto; overscroll-behavior: contain; border-radius: 8px; }
+.results-table .flag { margin-right: 0.15em; }
+
+/* Raw or time-corrected values: both are in the page, and .corrected on the results window picks. */
+.athlete-results .tc, .athlete-results.corrected .raw { display: none; }
+.athlete-results.corrected .tc { display: inline; }
+.results-mode {
+  align-self: center; padding: 0.35rem 0.9rem; border-radius: 999px; font-weight: 600; cursor: pointer;
+  color: var(--text); background: rgba(255, 255, 255, 0.06); border: 1px solid var(--border);
+}
+.results-mode:hover, .results-mode:focus-visible { background: rgba(255, 255, 255, 0.14); }
+.results-mode[aria-pressed="true"] { background: rgba(122, 167, 255, 0.16); border-color: rgba(122, 167, 255, 0.45); }
+
+/* The time-corrected question, in the middle of the screen over a dimmed page. */
+.tc-dialog-backdrop {
+  position: fixed; inset: 0; z-index: 10; display: flex; align-items: center; justify-content: center; padding: 16px;
+  background: rgba(4, 6, 12, 0.6); backdrop-filter: blur(2px); animation: tc-fade 0.25s ease both;
+}
+.tc-dialog-backdrop[hidden] { display: none; }
+.tc-dialog-backdrop.leaving { animation: tc-fade-out 0.25s ease both; pointer-events: none; }
+/* The box itself fades in as the Head-to-Head Network's table of races does (h2h_network.css). */
+.tc-dialog {
+  width: min(440px, 100%); padding: 1.1rem 1.2rem 1rem; border-radius: 12px;
+  background: rgba(10, 15, 28, 0.97); border: 1px solid var(--border); box-shadow: 0 14px 36px rgba(0, 0, 0, 0.6);
+  animation: h2h-fade-in 0.25s ease both;
+}
+.tc-dialog-backdrop.leaving .tc-dialog { animation: h2h-fade-out 0.25s ease both; }
+@keyframes tc-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes tc-fade-out { from { opacity: 1; } to { opacity: 0; } }
+.tc-dialog p { margin: 0 0 1rem; line-height: 1.5; }
+/* OK on the left, Cancel on the right. */
+.tc-dialog-buttons { display: flex; justify-content: space-between; gap: 0.75rem; }
+.tc-dialog-buttons button { min-width: 6.5rem; padding: 0.45rem 1rem; border-radius: 8px; font-weight: 650; cursor: pointer; color: var(--text); }
+.tc-ok { background: rgba(61, 220, 132, 0.18); border: 1px solid var(--h2h-pos); }
+.tc-ok:hover, .tc-ok:focus-visible { background: rgba(61, 220, 132, 0.34); }
+.tc-cancel { background: rgba(255, 93, 93, 0.16); border: 1px solid var(--h2h-neg); }
+.tc-cancel:hover, .tc-cancel:focus-visible { background: rgba(255, 93, 93, 0.32); }
+
+/* ---- progression: the rating graph, and best marks by year to its right ---- */
+.progression-view { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 1rem 1.5rem; }
+.progression-view h3 { margin: 0 0 0.5rem; font-size: 1rem; }
+.progression-chart { flex: 1 1 520px; min-width: 0; }
+.progression-bests { flex: 0 0 auto; }
+.progression-bests .results-scroll { max-height: 452px; }
+.chart-range { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 0.5rem; margin-bottom: 0.5rem; color: var(--muted); font-size: 0.9em; }
+.chart-range input {
+  padding: 0.15rem 0.4rem; border-radius: 6px; color: var(--text); font-variant-numeric: tabular-nums;
+  background: rgba(8, 12, 24, 0.82); border: 1px solid rgba(160, 190, 255, 0.35);
+}
+.chart-range input:focus { outline: none; border-color: rgba(170, 200, 255, 0.75); }
+.h2h-toolbar .chart-range button { padding: 0.15rem 0.7rem; }
+.chart-hint { margin: 0.35rem 0 0; color: var(--muted); font-size: 0.78em; }
+
+.rating-chart {
+  --chart-line: var(--accent); --chart-surface: #0b101c;
+  position: relative; height: 380px; border-radius: 8px; background: rgba(4, 6, 12, 0.35);
+  touch-action: none; user-select: none; -webkit-user-select: none; outline: none;
+}
+.rating-chart:focus-visible { box-shadow: 0 0 0 2px rgba(170, 200, 255, 0.6); }
+.rating-chart svg { display: block; width: 100%; height: 100%; }
+.rating-chart .grid line { stroke: rgba(255, 255, 255, 0.07); stroke-width: 1; shape-rendering: crispEdges; }
+.rating-chart .axis-line { stroke: rgba(255, 255, 255, 0.22); stroke-width: 1; shape-rendering: crispEdges; }
+.rating-chart .tick { fill: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.rating-chart .axis-title { fill: var(--muted); font-size: 12px; font-weight: 600; }
+.rating-chart .curve { fill: none; stroke: var(--chart-line); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.rating-chart .race { fill: var(--chart-line); stroke: var(--chart-surface); stroke-width: 2; }
+.rating-chart .race.hover { fill: #b9d0ff; }
+.rating-chart .race.selected { fill: #ffffff; stroke: var(--chart-line); }
+/* Points coloured one by one (the Records graph's record holders, --mark set on each). */
+.rating-chart .race.styled, .rating-chart .race.styled.hover { fill: var(--mark); }
+.rating-chart .race.styled.selected { fill: #ffffff; stroke: var(--mark); }
+.rating-chart .overlay { fill: transparent; cursor: crosshair; }
+.rating-chart .overlay.on-race { cursor: pointer; }
+.rating-chart .zoom-box { fill: rgba(122, 167, 255, 0.12); stroke: rgba(122, 167, 255, 0.65); stroke-width: 1; }
+.rating-chart .chart-message { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; margin: 0; color: var(--muted); }
+.rating-chart .chart-message[hidden] { display: none; }
+/* One race, beside its circle (styled as the Head-to-Head Network's record box). */
+.h2h-popup.chart-popup { width: auto; min-width: 190px; max-width: 260px; padding: 0.6rem 0.8rem 0.65rem; pointer-events: auto; }
+.chart-popup p { margin: 0; color: var(--muted); font-size: 0.88em; line-height: 1.45; }
+.chart-popup p.chart-popup-date { color: var(--text); font-weight: 650; font-size: 0.95em; margin-right: 1.4rem; }
+.chart-popup b { color: var(--text); font-weight: 600; }
+.chart-popup .even { color: var(--muted); }
+
+@media (prefers-reduced-motion: reduce) {
+  .tc-dialog-backdrop, .tc-dialog-backdrop.leaving, .tc-dialog, .tc-dialog-backdrop.leaving .tc-dialog { animation: none; }
+}
+
+@media (max-width: 600px) {
+  .h2h-toolbar.athlete-card { margin: 8px; width: auto; }
+  .athlete-side { margin: 8px; width: auto; max-width: none; }
+  .h2h-toolbar.athlete-results, .h2h-toolbar.athlete-results.progression { max-width: none; margin-left: 8px; margin-right: 8px; }  .rating-chart { height: 300px; }
+  .results-head { gap: 0.5rem 1rem; }
+}

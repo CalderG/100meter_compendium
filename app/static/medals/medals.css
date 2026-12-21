@@ -1,0 +1,2 @@
+/* The disc's place on gold.svg, silver.svg and bronze.svg, for the year in its middle. */
+.medal { --medal-ratio: 200 / 260; --disc-y: 69.23%; --disc-w: 72.00%; }

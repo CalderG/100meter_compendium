@@ -1,0 +1,66 @@
+# Read-only DEMO stack, separate from the editable site in docker-compose.yml:
+#   - its own Compose project name (below), so its containers and volume are never confused with
+#     the editable site's;
+#   - its own database volume (sprintdemo_demo_pgdata);
+#   - its own port (DEMO_PORT, 5050 unless set).
+#
+# Run it with its own secrets file, e.g.
+#   docker compose -f docker-compose.demo.yml --env-file demo.env up -d --build
+# where demo.env (never committed; see demo.env.example) sets DEMO_ADMIN_PASSWORD,
+# DEMO_WEB_PASSWORD and DEMO_SECRET_KEY. The database starts empty: restore your own pg_dump files
+# from ./demo-backups (not in the repository), then run demo/demo_web_role.sql.
+# The port is published on every interface; put it behind your own HTTPS reverse proxy (or a
+# firewall) before exposing it.
+name: sprintdemo
+
+services:
+  db:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: demo_admin
+      POSTGRES_PASSWORD: ${DEMO_ADMIN_PASSWORD:?set DEMO_ADMIN_PASSWORD in demo.env}
+      POSTGRES_DB: sprint
+    volumes:
+      - demo_pgdata:/var/lib/postgresql/data
+      # Your pg_dump files, read-only, used once to fill the empty demo database.
+      - ./demo-backups:/restore:ro
+    # No "ports:" on purpose: the database is reachable only by the demo web container.
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U demo_admin -d sprint"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  web:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      # The read-only login made by demo/demo_web_role.sql: SELECT only, read-only sessions,
+      # 30 s per query. demo_admin is for restores and maintenance, never the website.
+      DATABASE_URL: postgresql://demo_web:${DEMO_WEB_PASSWORD:?set DEMO_WEB_PASSWORD in demo.env}@db:5432/sprint
+      SECRET_KEY: ${DEMO_SECRET_KEY:?set DEMO_SECRET_KEY in demo.env}
+      DATA_DIR: /data
+      # app/demo.py: refuse every change, the SQL pages and table downloads; hide their links.
+      DEMO_MODE: "1"
+    volumes:
+      # Only the report folder, read-only. No parquet files: the demo serves the restored
+      # database and never imports.
+      - ./updated_report:/data/updated_report:ro
+    ports:
+      - "${DEMO_PORT:-5050}:5000"
+    # Serve only. The normal image first runs `flask load-data && flask glicko-reader`,
+    # which import data and change roles; the demo must not do that on every restart.
+    command: ["gunicorn", "--bind", ":5000", "--workers", "2", "--threads", "4",
+              "--timeout", "120", "--access-logfile", "-", "app:create_app()"]
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  demo_pgdata:

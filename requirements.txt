@@ -1,0 +1,8 @@
+Flask>=3.1,<4
+gunicorn>=23,<24
+psycopg[binary]>=3.2,<4
+psycopg-pool>=3.2,<4
+pyarrow>=21
+# The report tab (app/report.py): the same Markdown parser as VS Code's preview, with its math and linkify.
+markdown-it-py[linkify]>=3,<5
+mdit-py-plugins>=0.4,<1

@@ -1,0 +1,14 @@
+*.parquet
+**/__pycache__
+.venv
+.pytest_cache
+.git
+backups
+posteriors
+*.csv
+*.dump
+*.nc
+data
+demo-backups
+.env
+*.env

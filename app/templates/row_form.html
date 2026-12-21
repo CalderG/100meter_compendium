@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block title %}{{ ds.table }} · {{ 'New row' if pk is none else 'Row ' ~ pk }}{% endblock %}
+{% block crumbs %}
+<span>/</span> <a href="{{ url_for('views.table', table=ds.table) }}">{{ ds.table }}</a>
+<span>/</span> {{ 'new' if pk is none else pk }}
+{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>{{ 'New row' if pk is none else ds.pk ~ ' ' ~ pk }}</h1>
+  {% if pk is not none %}
+  <form method="post" action="{{ url_for('views.delete_row', table=ds.table, pk=pk) }}"
+        onsubmit="return confirm('Delete row {{ pk }}?')">
+    <button class="danger" type="submit">Delete row</button>
+  </form>
+  {% endif %}
+</div>
+<p class="muted">Leave a field blank to store it as empty (NULL).
+  {% if pk is none %}Leave <code>{{ ds.pk }}</code> blank to assign the next key automatically.{% endif %}</p>
+
+<form method="post" class="row-form">
+  {% set fields = ds.input_columns if pk is none else ds.editable_columns %}
+  {% for c in fields %}
+  {% set v = row.get(c.name) %}
+  <label>
+    <span>{{ c.name }} <small>{{ c.data_type }}</small></span>
+    {% if c.kind == 'bool' %}
+      <select name="{{ c.name }}">
+        <option value="" {{ 'selected' if v in (none, '') }}>—</option>
+        <option value="true" {{ 'selected' if v in (true, 'true') }}>true</option>
+        <option value="false" {{ 'selected' if v in (false, 'false') }}>false</option>
+      </select>
+    {% else %}
+      <input name="{{ c.name }}" value="{{ '' if v is none else v }}"
+             {% if c.kind == 'int' %}type="number" step="1"{% elif c.kind == 'float' %}type="number" step="any"{% else %}type="text"{% endif %}>
+    {% endif %}
+  </label>
+  {% endfor %}
+  {% set computed = ds.columns | selectattr('computed') | list %}
+  {% if computed and pk is not none %}
+  <fieldset class="computed">
+    <legend>Computed by the database (read-only)</legend>
+    {% for c in computed %}
+    <div><span>{{ c.name }}</span> <code>{{ '—' if row.get(c.name) is none else row.get(c.name) }}</code></div>
+    {% endfor %}
+  </fieldset>
+  {% endif %}
+  <div class="form-actions">
+    <button class="primary" type="submit">{{ 'Create' if pk is none else 'Save changes' }}</button>
+    <a href="{{ url_for('views.table', table=ds.table) }}">Back to table</a>
+  </div>
+</form>
+{% endblock %}

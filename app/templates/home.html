@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='h2h_network.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='athlete.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='home.css') }}">
+{% endblock %}
+{% block body_class %}h2h-page h2h-revamp athlete-page home-page{% endblock %}
+{% block brand %}{% endblock %}
+{% block content %}
+<div class="h2h-stage" id="athlete-stage"
+     data-search-url="{{ url_for('api.athlete_search') }}"
+     data-athlete-url="{{ url_for('views.athlete', athlete_id=0) }}"
+     data-flag-url="{{ url_for('static', filename='flags/XXX.svg') }}">
+  <div class="h2h-search" id="athlete-search">
+    <h1 class="home-title">The 100m Compendium</h1>
+    <label class="visually-hidden" for="athlete-input">Athlete's name</label>
+    <input id="athlete-input" type="text" autocomplete="off" spellcheck="false"
+           placeholder="Search for an athlete"
+           role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="athlete-suggestions">
+    <ul class="h2h-suggestions" id="athlete-suggestions" role="listbox" hidden></ul>
+    <p class="h2h-note" id="athlete-note" aria-live="polite"></p>
+  </div>
+</div>
+<script src="{{ url_for('static', filename='athlete_search.js') }}"></script>
+{% endblock %}

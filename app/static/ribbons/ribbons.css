@@ -1,0 +1,2 @@
+/* The badge's place on blue.svg, red.svg and white.svg, for the year and country in its middle. */
+.ribbon { --ribbon-ratio: 150 / 270; --badge-y: 27.78%; --badge-w: 50.67%; }

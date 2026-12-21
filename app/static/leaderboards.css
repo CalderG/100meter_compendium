@@ -1,0 +1,80 @@
+/* Leaderboards: one window of season bests, centred under the top bar like the athlete page's results
+   (athlete.css), on the same night sky. */
+.h2h-toolbar.leaderboard { width: auto; max-width: none; margin-left: 16px; margin-right: 16px; }
+.leaderboard h1 { margin: 0; align-self: center; font-size: 1.25rem; }
+.leaderboard-table thead[hidden] { display: none; }
+/* Fixed column widths, from the visible heading row: with the browser sizing them to their widest
+   cell instead, each batch of rows added on scrolling could widen Sprinter or Venue until Date was
+   pushed out of the window. Sprinter and Venue share what the other columns leave, and a name or
+   venue too long for it ends in "…" (the whole of it shows on hover). Below the minimum width
+   (phones), the table scrolls sideways. */
+.leaderboard-table { table-layout: fixed; width: 100%; min-width: 40rem; }
+.leaderboard-table[data-board="bests"] { min-width: 72rem; }
+.leaderboard-table td { overflow: hidden; text-overflow: ellipsis; }
+/* Each just wide enough for its heading (and menu) and its widest value, with the cells' padding. */
+.leaderboard-table th, .leaderboard-table td { padding-left: 0.6rem; padding-right: 0.6rem; }
+.leaderboard-table th.col-rank { width: 4rem; }
+.leaderboard-table th.col-mark { width: 6.75rem; }
+.leaderboard-table th.col-wind { width: 11.25rem; }
+.leaderboard-table th.col-country { width: 5.5rem; }
+.leaderboard-table th.col-dob { width: 7rem; }
+.leaderboard-table th.col-place { width: 5.25rem; }
+.leaderboard-table th.col-round { width: 8.5rem; }
+.leaderboard-table th.col-date { width: 6.5rem; }
+.leaderboard-table th.col-value { width: 13rem; }
+/* Sprinter and Venue have no width: they split what is left evenly. */
+.leaderboard .leaderboard-count { align-self: center; margin: 0; }
+/* The Season menu, and under it the search for a sprinter in the list. */
+.leaderboard-season { display: flex; flex-direction: column; align-items: center; gap: 0.4rem; }
+.leaderboard-find { position: relative; width: 12.5rem; }
+.leaderboard-find input {
+  width: 100%; padding: 0.3rem 1.9rem 0.3rem 0.75rem; border-radius: 999px; font: inherit; font-size: 0.9rem;
+  color: var(--text); background: rgba(8, 12, 24, 0.82); border: 1px solid rgba(160, 190, 255, 0.35);
+}
+.leaderboard-find input::placeholder { color: #8d95a6; }
+.leaderboard-find input:focus { outline: none; border-color: rgba(170, 200, 255, 0.75); }
+.leaderboard-find input::-webkit-search-cancel-button { display: none; }   /* the ✕ below instead */
+.h2h-toolbar .leaderboard-find-clear {
+  position: absolute; right: 0.3rem; top: 50%; transform: translateY(-50%);
+  display: grid; place-items: center; width: 1.35rem; height: 1.35rem; padding: 0; border: 0; border-radius: 50%;
+  font-size: 0.7rem; line-height: 1; color: var(--muted); background: rgba(255, 255, 255, 0.08); cursor: pointer;
+}
+.h2h-toolbar .leaderboard-find-clear:hover, .h2h-toolbar .leaderboard-find-clear:focus-visible { color: var(--text); background: rgba(255, 255, 255, 0.2); outline: none; }
+.leaderboard-find-clear[hidden] { display: none !important; }
+.h2h-toolbar p.leaderboard-find-status { margin: 0; min-height: 1.2em; font-size: 0.78rem; }
+.leaderboard-find-status.missing { color: var(--h2h-neg); }
+/* The row the search found. */
+.leaderboard-table tbody tr.found td { background: rgba(122, 167, 255, 0.22); }
+.leaderboard-table tbody tr.found td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
+
+/* The date range (.chart-range, athlete.css) sits level with the Season menu. */
+.leaderboard .leaderboard-range { align-self: center; margin-bottom: 0; }
+.leaderboard-scroll { max-height: calc(100vh - var(--topbar-h, 64px) - 150px); min-height: 240px; }
+
+/* The wind and average menus sit in their column's heading, under the name. */
+.leaderboard-table th.menu-head { vertical-align: bottom; }
+.leaderboard-table th.menu-head label { display: block; margin-bottom: 0.25rem; }
+.leaderboard-table th select {
+  font: inherit; font-size: 0.85rem; padding: 0.1rem 0.35rem; border-radius: 6px; cursor: pointer;
+  color: var(--text); background: rgba(8, 12, 24, 0.82); border: 1px solid rgba(160, 190, 255, 0.35);
+}
+.leaderboard-table th select:focus { outline: none; border-color: rgba(170, 200, 255, 0.75); }
+.leaderboard-table th { vertical-align: bottom; }
+.leaderboard-table .flag { margin-right: 0.3em; }
+.leaderboard-table td.mark { font-weight: 650; }
+.leaderboard-table a { color: var(--text); text-decoration: none; }
+.leaderboard-table a:hover, .leaderboard-table a:focus-visible { color: var(--accent); text-decoration: underline; }
+/* The athleteId beside a name that another athlete also has. */
+.leaderboard-table .athlete-id { color: var(--muted); font-weight: 400; }
+/* The tenth of a Glicko rating that another athlete shares to the whole number. */
+.leaderboard-table .rating-tenth { color: var(--muted); font-weight: 400; }
+
+.leaderboard-message { margin: 1rem 0.8rem; color: var(--muted); }
+.leaderboard-message[hidden] { display: none; }
+.leaderboard-more { height: 1px; }
+
+@media (max-width: 600px) {
+  .h2h-toolbar.leaderboard { margin-left: 8px; margin-right: 8px; }
+  .leaderboard-season { align-items: stretch; width: 100%; }
+  .leaderboard-find { width: 100%; }
+}

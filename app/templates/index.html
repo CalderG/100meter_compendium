@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}Datasets · The 100m Compendium{% endblock %}
+{% block content %}
+<h1>Datasets</h1>
+{% if not datasets %}
+  <p class="muted">No parquet files have been imported yet. Run <code>docker compose exec web flask --app app load-data</code>.</p>
+{% else %}
+<div class="cards">
+  {% for ds, count in datasets %}
+  <a class="card" href="{{ url_for('views.table', table=ds.table) }}">
+    <h2>{{ ds.table }}</h2>
+    <p class="muted">{{ ds.source_file }}</p>
+    <dl>
+      <div><dt>Rows</dt><dd>{{ "{:,}".format(count) }}</dd></div>
+      <div><dt>Columns</dt><dd>{{ ds.columns | length - (1 if ds.synthetic_pk else 0) }}</dd></div>
+      <div><dt>Key</dt><dd><code>{{ ds.pk }}</code></dd></div>
+    </dl>
+  </a>
+  {% endfor %}
+</div>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}The 100m Compendium{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  {% block head %}{% endblock %}
+</head>
+<body class="{% block body_class %}{% endblock %}">
+  <header class="topbar">
+    {# The home page leaves the name out of the top bar and shows it large above its search box. #}
+    {% block brand %}<a class="brand" href="{{ url_for('views.index') }}">The 100m Compendium</a>{% endblock %}
+    <nav>{% block crumbs %}{% endblock %}</nav>
+    <nav class="sections">
+      <a class="button nav-button" href="{{ url_for('views.model_results') }}">Placement Prediction Model<svg class="nav-upsilon" viewBox="-4 -4 248 263" aria-hidden="true"><path d="M2,62 C0,25 25,0 55,0 C88,0 110,30 120,72 C130,30 152,0 185,0 C215,0 240,25 238,62 C238,69 228,70 228,64 C228,42 212,32 192,32 C160,32 140,62 138,112 L138,236 L185,236 L185,255 L55,255 L55,236 L103,236 L103,112 C100,62 80,32 48,32 C28,32 12,42 12,64 C12,70 2,69 2,62 Z"/></svg></a>
+      <a class="button nav-button" href="{{ url_for('views.leaderboards_page') }}">Leaderboards<img class="nav-icon" src="{{ url_for('static', filename='icons/leaderboard_icon.svg') }}" alt=""></a>
+      <a class="button nav-button" href="{{ url_for('views.records_page') }}">Records<img class="nav-icon nav-icon-book" src="{{ url_for('static', filename='icons/book_icon.svg') }}" alt=""></a>
+      <a class="button nav-button" href="{{ url_for('views.h2h_network_revamp') }}"><img class="nav-icon nav-icon-h2h" src="{{ url_for('static', filename='icons/heads_icon.svg') }}" alt="Head-to-Head">Network</a>
+    </nav>
+  </header>
+  <main>
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% for category, message in messages %}
+        <div class="flash flash-{{ category }}">{{ message }}</div>
+      {% endfor %}
+    {% endwith %}
+    {% block content %}{% endblock %}
+  </main>
+</body>
+</html>

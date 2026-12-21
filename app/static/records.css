@@ -1,0 +1,82 @@
+/* Records: the graph of the world record on the left, the records on the right (the leaderboard's
+   table, leaderboards.css), in one window across the page. Stacked on narrower screens. */
+.h2h-toolbar.records { width: auto; max-width: none; margin-left: 16px; margin-right: 16px; }
+.records h1 { margin: 0; align-self: center; font-size: 1.25rem; }
+.records .leaderboard-count { align-self: center; margin: 0; }
+
+/* Age Records, beside the title, and its menu of age groups dropping down under it. */
+.records-age { position: relative; align-self: center; }
+.records-age .results-mode span { font-size: 0.75em; margin-left: 0.2em; }
+.records-age-menu {
+  position: absolute; top: calc(100% + 0.35rem); left: 0; z-index: 20; min-width: 100%;
+  display: flex; flex-direction: column; padding: 0.3rem; border-radius: 10px;
+  background: rgba(10, 15, 28, 0.97); border: 1px solid var(--border); box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
+  animation: h2h-fade-in 0.15s ease both;
+}
+.records-age-menu[hidden] { display: none; }
+.h2h-toolbar .records-age-menu button {
+  display: flex; align-items: center; gap: 0.5rem; width: 100%; padding: 0.4rem 0.75rem; border: 0; border-radius: 6px;
+  font: inherit; font-weight: 600; text-align: left; white-space: nowrap; cursor: pointer;
+  color: var(--text); background: transparent;
+}
+.h2h-toolbar .records-age-menu button:hover, .h2h-toolbar .records-age-menu button:focus-visible { background: rgba(255, 255, 255, 0.1); outline: none; }
+/* The age group shown: a check before it. */
+.records-age-menu button::before { content: "✓"; width: 1em; color: var(--accent); visibility: hidden; }
+.records-age-menu button[aria-checked="true"]::before { visibility: visible; }
+@media (prefers-reduced-motion: reduce) { .records-age-menu { animation: none; } }
+.records-view { display: grid; grid-template-columns: minmax(0, 9fr) minmax(0, 11fr); gap: 1rem 1.5rem; align-items: start; }
+.records-view h2 { margin: 0 0 0.5rem; font-size: 1rem; }
+.records-chart { min-width: 0; }
+.records .rating-chart { height: clamp(320px, calc(100vh - var(--topbar-h, 64px) - 300px), 640px); }
+.records-scroll { max-height: calc(100vh - var(--topbar-h, 64px) - 170px); min-height: 320px; }
+
+/* The slider: the start date fixed on the left, the end dragged, the part before it filled. */
+.records-slider { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 0.75rem; margin-bottom: 0.5rem; color: var(--muted); font-size: 0.9em; font-variant-numeric: tabular-nums; }
+.records-slider input[type="range"] {
+  --fill: 100%;
+  flex: 1 1 12rem; min-width: 8rem; height: 6px; margin: 0; border-radius: 999px; cursor: pointer;
+  -webkit-appearance: none; appearance: none;
+  background: linear-gradient(to right, var(--accent) var(--fill), rgba(255, 255, 255, 0.14) var(--fill));
+}
+.records-slider input[type="range"]:disabled { cursor: default; opacity: 0.5; }
+.records-slider input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none; appearance: none; width: 16px; height: 16px; border-radius: 50%;
+  background: #fff; border: 2px solid var(--accent); box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
+}
+.records-slider input[type="range"]::-moz-range-thumb {
+  width: 12px; height: 12px; border-radius: 50%; background: #fff; border: 2px solid var(--accent);
+}
+.records-slider input[type="range"]::-moz-range-track { background: transparent; }
+.records-slider input[type="range"]:focus-visible { outline: 2px solid rgba(170, 200, 255, 0.6); outline-offset: 4px; }
+.records-slider output { min-width: 9.5rem; color: var(--text); font-weight: 650; }
+.h2h-toolbar .records-slider button { padding: 0.15rem 0.7rem; }
+
+/* Each record holder's point, in the legend under the graph and beside their name in the table. */
+.holder-mark { width: 0.85em; height: 0.85em; flex: none; vertical-align: -0.05em; margin-right: 0.4em; }
+.records-legend { display: flex; flex-wrap: wrap; gap: 0.3rem 1rem; margin: 0.55rem 0 0; padding: 0; list-style: none; color: var(--text); font-size: 0.85em; }
+.records-legend li { display: inline-flex; align-items: center; white-space: nowrap; }
+
+/* The sprinter's name in a record's popup, linked to their page. */
+.chart-popup p.chart-popup-name a { color: var(--text); font-weight: 600; text-decoration: none; }
+.chart-popup p.chart-popup-name a:hover, .chart-popup p.chart-popup-name a:focus-visible { color: var(--accent); text-decoration: underline; }
+
+/* Columns (as the leaderboard's, without Rank and Position). */
+.leaderboard-table.records-table { min-width: 52rem; }
+.records-table th.col-time { width: 4.5rem; }
+.records-table th.col-wind { width: 6.25rem; }
+
+/* The row of the circle clicked: a quick gold flash. */
+.records-table tbody tr.flash td { animation: record-flash 1.4s ease-out; }
+@keyframes record-flash {
+  0%, 20% { background: rgba(255, 196, 40, 0.55); box-shadow: inset 0 1px 0 #ffc428, inset 0 -1px 0 #ffc428; }
+  100% { background: transparent; box-shadow: none; }
+}
+
+@media (max-width: 1100px) {
+  .records-view { grid-template-columns: minmax(0, 1fr); }
+  .records-scroll { max-height: 70vh; }
+}
+@media (max-width: 600px) {
+  .h2h-toolbar.records { margin-left: 8px; margin-right: 8px; }
+  .records .rating-chart { height: 300px; }
+}

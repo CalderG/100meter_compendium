@@ -1,0 +1,87 @@
+services:
+  db:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-sprint}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env (see .env.example)}
+      POSTGRES_DB: ${POSTGRES_DB:-sprint}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  web:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-sprint}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env (see .env.example)}@db:5432/${POSTGRES_DB:-sprint}
+      SECRET_KEY: ${SECRET_KEY:?set SECRET_KEY in .env (see .env.example)}
+      DATA_DIR: /data
+      # Login used by the Glicko SQL query page; SELECT-only on glicko_rankings.
+      GLICKO_READER_PASSWORD: ${GLICKO_READER_PASSWORD:?set GLICKO_READER_PASSWORD in .env (see .env.example)}
+    volumes:
+      # The parquet files are the seed data (not in the repository; see README.md); they are read,
+      # never modified.
+      - ./:/data:ro
+    ports:
+      - "${WEB_PORT:-5000}:5000"
+
+  # Fetches the weather at each race (Open-Meteo) into rankingdata, in the background, carrying on
+  # by itself after Docker or the PC restarts:
+  #   docker compose --profile weather up -d weather     start (or resume) it
+  #   docker compose logs -f weather                     watch it
+  #   docker compose stop weather                        pause it (resume with the up command)
+  # on-failure: restarted after a crash, Docker restarting (exit 255) or the database being
+  # unreachable at start; once the run finishes (exit 0) it stays stopped. --wait sleeps through
+  # Open-Meteo's daily limit. Everything fetched is kept, so each start resumes where it stopped.
+  weather:
+    build:
+      context: .
+      target: models
+    profiles: ["weather"]
+    restart: on-failure
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-sprint}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env (see .env.example)}@db:5432/${POSTGRES_DB:-sprint}
+    volumes:
+      - ./:/out
+    # weather_venue_aliases.csv: other names for the venues the geocoder can't place under their own.
+    command: ["app.temp_humidity", "--wait", "--csv", "/out/weather_missing_venues.csv",
+              "--aliases", "/out/weather_venue_aliases.csv"]
+
+  # Trains the race-placement models and saves the results:
+  #   docker compose run --rm models app.lightgbm_v3 --peaking   LightGBM v3 w/ peaking, the Model Results page's model
+  #   docker compose run --rm models app.lightgbm_v3 --interactions   the same with interactions between features (own tab)
+  #   docker compose run --rm models app.lightgbm_tuning --approaches ranking   the LightGBM settings searched with Optuna
+  #   docker compose run --rm models                      the original boosted models (app/model_results.py; no tab)
+  #   docker compose run --rm models app.bradley_results  the Bradley-Terry model (no tab)
+  #   docker compose run --rm models app.plackett_results the Plackett-Luce model (no tab)
+  #   (run one LightGBM job at a time: two at once slow each other down badly)
+  #   docker compose run --rm -v "${PWD}:/out" models app.temp_humidity --csv /out/weather_missing_venues.csv
+  #     the weather at each race (Open-Meteo) into rankingdata; resumable, several days of runs in all
+  # (add the module and --sample 0.1 for a quick run on 10% of races, e.g. models app.model_results --sample 0.1)
+  models:
+    build:
+      context: .
+      target: models
+    profiles: ["models"]
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-sprint}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env (see .env.example)}@db:5432/${POSTGRES_DB:-sprint}
+    volumes:
+      # The deleted bayesian_results.py saved its posteriors here (NetCDF, up to ~2 GB each); no script writes here now.
+      - ./posteriors:/srv/posteriors
+
+volumes:
+  pgdata:

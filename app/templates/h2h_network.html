@@ -1,0 +1,129 @@
+{% extends "base.html" %}
+{% block title %}{{ page_name }} · The 100m Compendium{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='h2h_network.css') }}">{% endblock %}
+{% block body_class %}h2h-page h2h-revamp{% endblock %}
+{% block crumbs %}<span>/</span> <a href="{{ url_for(page_endpoint) }}">{{ page_name }}</a>{% endblock %}
+{% block content %}
+<div class="h2h-stage" id="h2h-stage"
+     data-search-url="{{ url_for('api.h2h_athletes') }}"
+     data-network-url="{{ url_for('api.h2h_athlete_network', athlete_id=0) }}"
+     data-races-url="{{ url_for('api.h2h_races', athlete_id=1, opponent_id=2) }}"
+     data-page-url="{{ url_for(page_endpoint) }}"
+     data-page-name="{{ page_name }}"
+     data-field-url="{{ url_for('api.h2h_field') }}"
+     data-flags-url="{{ url_for('static', filename='flags/') }}"
+     data-athlete-url="{{ url_for('views.athlete', athlete_id=0) }}">
+  <!-- One star for every athleteId in the race table, drawn by h2h_field.js. -->
+  <canvas class="h2h-field" id="h2h-field" aria-hidden="true"></canvas>
+
+  <svg class="h2h-svg" id="h2h-svg" role="group" aria-label="Head to head network">
+    <defs>
+      <!-- Star colours by peak rating: halo (fades out toward the tips) and body. -->
+      <radialGradient id="h2h-halo-gold">
+        <stop offset="0" stop-color="#fff0c8" stop-opacity="0.9"/>
+        <stop offset="0.45" stop-color="#ffd27a" stop-opacity="0.5"/>
+        <stop offset="0.75" stop-color="#ffd27a" stop-opacity="0.18"/>
+        <stop offset="1" stop-color="#ffd27a" stop-opacity="0"/>
+      </radialGradient>
+      <radialGradient id="h2h-core-gold">
+        <stop offset="0" stop-color="#fffdf6"/>
+        <stop offset="0.68" stop-color="#fff0cc"/>
+        <stop offset="1" stop-color="#ffcf6e"/>
+      </radialGradient>
+      <radialGradient id="h2h-halo-blue">
+        <stop offset="0" stop-color="#dbe8ff" stop-opacity="0.9"/>
+        <stop offset="0.45" stop-color="#6f9dff" stop-opacity="0.5"/>
+        <stop offset="0.75" stop-color="#6f9dff" stop-opacity="0.18"/>
+        <stop offset="1" stop-color="#6f9dff" stop-opacity="0"/>
+      </radialGradient>
+      <radialGradient id="h2h-core-blue">
+        <stop offset="0" stop-color="#f6f9ff"/>
+        <stop offset="0.68" stop-color="#d3e2ff"/>
+        <stop offset="1" stop-color="#86aeff"/>
+      </radialGradient>
+      <radialGradient id="h2h-halo-white">
+        <stop offset="0" stop-color="#ffffff" stop-opacity="0.9"/>
+        <stop offset="0.45" stop-color="#dde4f0" stop-opacity="0.5"/>
+        <stop offset="0.75" stop-color="#dde4f0" stop-opacity="0.18"/>
+        <stop offset="1" stop-color="#dde4f0" stop-opacity="0"/>
+      </radialGradient>
+      <radialGradient id="h2h-core-white">
+        <stop offset="0" stop-color="#ffffff"/>
+        <stop offset="0.68" stop-color="#f4f6fa"/>
+        <stop offset="1" stop-color="#c8d0dd"/>
+      </radialGradient>
+    </defs>
+    <g id="h2h-world"></g>
+  </svg>
+
+  <div class="h2h-search" id="h2h-search">
+    <label class="visually-hidden" for="h2h-input">Sprinter's name</label>
+    <input id="h2h-input" type="text" autocomplete="off" spellcheck="false"
+           placeholder="Search a sprinter's name to see their head to head records."
+           role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="h2h-suggestions">
+    <ul class="h2h-suggestions" id="h2h-suggestions" role="listbox" hidden></ul>
+    <p class="h2h-note" id="h2h-note" aria-live="polite"></p>
+  </div>
+
+  <div class="h2h-toolbar" id="h2h-toolbar" hidden>
+    <div class="h2h-toolbar-row">
+      <button type="button" id="h2h-new-search">← New search</button>
+      <button type="button" id="h2h-recenter">Recenter</button>
+      <!-- Folds the window down to this row and opens it again (expand_icon.svg, pointing up while open). -->
+      <button type="button" class="h2h-collapse" id="h2h-collapse" aria-expanded="true" aria-controls="h2h-toolbar-body" title="Hide the details">
+        <img src="{{ url_for('static', filename='icons/expand_icon.svg') }}" alt="">
+        <span class="visually-hidden">Hide the details</span>
+      </button>
+    </div>
+    <div class="h2h-toolbar-body" id="h2h-toolbar-body">
+    <h1 id="h2h-title"></h1>
+    <p id="h2h-subtitle"></p>
+    <ul class="h2h-legend">
+      <li><span class="key pos"></span>leads the head to head</li>
+      <li><span class="key neg"></span>trails the head to head</li>
+      <li><span class="key even"></span>level</li>
+      <li><span class="dot gold"></span>peak 2000+</li>
+      <li><span class="dot blue"></span>1600–2000</li>
+      <li><span class="dot white"></span>below 1600</li>
+    </ul>
+    <p class="h2h-hint">Scroll, pinch or use + and − to zoom · drag or use the arrow keys to move · click a star for its arrow and record</p>
+    <!-- Find one of the athlete's opponents: their arrow and record open as when their star is clicked. -->
+    <form class="h2h-opp-search" id="h2h-opp-search" role="search">
+      <label class="visually-hidden" for="h2h-opp-input">Opponent's name</label>
+      <input id="h2h-opp-input" type="text" autocomplete="off" spellcheck="false"
+             placeholder="Search for an opponent"
+             role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="h2h-opp-suggestions">
+      <button type="submit" class="h2h-opp-go" aria-label="Show the head to head" title="Show the head to head">
+        <img src="{{ url_for('static', filename='icons/search_icon.svg') }}" alt="">
+      </button>
+      <ul class="h2h-suggestions h2h-opp-suggestions" id="h2h-opp-suggestions" role="listbox" hidden></ul>
+    </form>
+    </div>
+  </div>
+
+  <div class="h2h-zoom" id="h2h-zoom" hidden>
+    <button type="button" id="h2h-zoom-in" aria-label="Zoom in" title="Zoom in">+</button>
+    <button type="button" id="h2h-zoom-out" aria-label="Zoom out" title="Zoom out">−</button>
+  </div>
+
+  <div class="h2h-popup" id="h2h-popup" role="dialog" aria-live="polite" hidden></div>
+
+  <!-- Every race between the athlete and one opponent, opened from the record's Show more. -->
+  <section class="h2h-races" id="h2h-races" aria-labelledby="h2h-races-title" hidden>
+    <div class="h2h-races-inner">
+      <button type="button" class="h2h-races-back" id="h2h-races-back"><span aria-hidden="true">← </span>Return to the H2H Network</button>
+      <h1 id="h2h-races-title"></h1>
+      <p class="h2h-races-summary" id="h2h-races-summary" aria-live="polite"></p>
+      <button type="button" class="h2h-races-finals" id="h2h-races-finals" aria-pressed="false" hidden>Finals Only</button>
+      <div class="h2h-races-scroll">
+        <table class="h2h-races-table" id="h2h-races-table" hidden>
+          <thead><tr id="h2h-races-head"></tr></thead>
+          <tbody id="h2h-races-rows"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+</div>
+<script src="{{ url_for('static', filename='h2h_field.js') }}"></script>
+<script src="{{ url_for('static', filename='h2h_network.js') }}"></script>
+{% endblock %}
